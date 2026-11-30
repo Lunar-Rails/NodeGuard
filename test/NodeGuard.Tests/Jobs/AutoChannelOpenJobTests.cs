@@ -24,6 +24,7 @@ using NodeGuard.Data.Models;
 using NodeGuard.Data.Repositories.Interfaces;
 using NodeGuard.Helpers;
 using NodeGuard.Services;
+using NodeGuard.Services.Spark;
 using NodeGuard.TestHelpers;
 using NodeGuard.Tests.Jobs;
 using Quartz;
@@ -56,6 +57,7 @@ public class AutoChannelOpenJobTests
     private readonly Mock<IChannelOperationRequestRepository> _channelOperationRequestRepository = new();
     private readonly Mock<IAuditService> _auditService = new();
     private readonly Mock<ICoinSelectionService> _coinSelectionService = new();
+    private readonly Mock<ISwapOutWarningService> _swapOutWarningService = new();
 
     private AutoChannelOpenJob BuildJob() =>
         new(
@@ -68,7 +70,9 @@ public class AutoChannelOpenJobTests
             _nbXplorerService.Object,
             _channelOperationRequestRepository.Object,
             _auditService.Object,
-            _coinSelectionService.Object);
+            _coinSelectionService.Object,
+            _swapOutWarningService.Object,
+            new SparkSettings());
 
     /// <summary>
     /// Both switches are process-wide statics, so they are set and restored around every run to keep
@@ -451,5 +455,88 @@ public class AutoChannelOpenJobTests
         VerifyRecorded(Times.Once());
         _recommendationRepository.Verify(x => x.Upsert(It.Is<ChannelOpenRecommendation>(r => r.PeerPubKey == SecondPeer)), Times.Once);
         VerifyPromoted(Times.Once());
+    }
+
+    // ── Swap-out ───────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Turns the automatic swap-out on for the node: 20M sats threshold, Loop only with a 100k sats min swap.
+    /// </summary>
+    private void ArrangeSwapOut(Node node, long? localBalanceSats)
+    {
+        node.AutoLiquidityManagementEnabled = true;
+        node.FundsDestinationWalletId = 1;
+        node.MinimumBalanceThresholdSats = 20_000_000;
+        node.SwapBudgetSats = 100_000;
+        node.LoopSwapWeight = 100;
+        node.LoopSwapMinAmountSats = 100_000;
+        node.LoopSwapMaxAmountSats = 10_000_000;
+        node.LoopMaxSwapsInFlight = 1;
+        node.FortySwapWeight = 0;
+        node.SparkSwapWeight = 0;
+
+        _swapOutWarningService.Setup(x => x.LocalBalanceSatsAsync(node)).ReturnsAsync(localBalanceSats);
+    }
+
+    [Fact]
+    public async Task Execute_AutoModeAndTheSwapOutWouldTakeTheChannel_RecordsWithoutPromoting()
+    {
+        // 18M + 5M = 23M, 3M over the 20M threshold
+        var node = ArrangeQualifyingPeer(mode: AutoChannelOpenMode.Auto);
+        ArrangeSwapOut(node, localBalanceSats: 18_000_000);
+
+        await Run();
+
+        VerifyRecorded(Times.Once());
+        VerifyAudited(Times.Once());
+        VerifyPromoted(Times.Never());
+    }
+
+    [Fact]
+    public async Task Execute_AutoModeAndTheBalanceStaysUnderTheThreshold_Promotes()
+    {
+        var node = ArrangeQualifyingPeer(mode: AutoChannelOpenMode.Auto);
+        ArrangeSwapOut(node, localBalanceSats: 10_000_000);
+
+        await Run();
+
+        VerifyPromoted(Times.Once());
+    }
+
+    [Fact]
+    public async Task Execute_AutoModeAndTheBalanceCannotBeRead_RecordsWithoutPromoting()
+    {
+        var node = ArrangeQualifyingPeer(mode: AutoChannelOpenMode.Auto);
+        ArrangeSwapOut(node, localBalanceSats: null);
+
+        await Run();
+
+        VerifyRecorded(Times.Once());
+        VerifyPromoted(Times.Never());
+    }
+
+    [Fact]
+    public async Task Execute_AutoModeAndTheSecondOpenCrossesTheThreshold_PromotesOnlyTheFirst()
+    {
+        // 12M + 5M stays under the 20M threshold; the second open would take it to 22M
+        var node = ArrangeQualifyingPeer(mode: AutoChannelOpenMode.Auto, secondPeer: true);
+        ArrangeSwapOut(node, localBalanceSats: 12_000_000);
+
+        await Run();
+
+        VerifyRecorded(Times.Exactly(2));
+        _swapOutWarningService.Verify(x => x.LocalBalanceSatsAsync(node), Times.Once);
+        VerifyPromoted(Times.Once());
+    }
+
+    [Fact]
+    public async Task Execute_AutoModeWithoutAutomaticSwapOut_PromotesWithoutReadingTheBalance()
+    {
+        ArrangeQualifyingPeer(mode: AutoChannelOpenMode.Auto);
+
+        await Run();
+
+        VerifyPromoted(Times.Once());
+        _swapOutWarningService.Verify(x => x.LocalBalanceSatsAsync(It.IsAny<Node>()), Times.Never);
     }
 }

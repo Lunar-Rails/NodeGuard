@@ -17,6 +17,7 @@
  *
  */
 using NBitcoin;
+using NodeGuard.Data.Models;
 using NodeGuard.Data.Repositories.Interfaces;
 using NodeGuard.Services.Spark;
 
@@ -30,6 +31,12 @@ public interface ISwapOutWarningService
     /// balance can't be read within <see cref="SwapOutWarningService.BalanceTimeout"/>. The text is HTML.
     /// </summary>
     Task<string?> ForChannelOpenAsync(int sourceNodeId, long channelSats);
+
+    /// <summary>
+    /// The local balance <see cref="SwapOutForecast"/> counts for the node, its pending opens included. Null when it
+    /// can't be read within <see cref="SwapOutWarningService.BalanceTimeout"/>.
+    /// </summary>
+    Task<long?> LocalBalanceSatsAsync(Node node);
 }
 
 public class SwapOutWarningService : ISwapOutWarningService
@@ -52,7 +59,19 @@ public class SwapOutWarningService : ISwapOutWarningService
         var node = await _nodeRepository.GetById(sourceNodeId, false);
         if (node == null || !SwapOutForecast.SwapsOutAutomatically(node)) return null;
 
-        // The node's LND gets no deadline of its own: an unreachable one must not hold the button
+        if (await LocalBalanceSatsAsync(node) is not { } localBalanceSats) return null;
+        if (SwapOutForecast.SatsSwappedAfterOpen(node, localBalanceSats, channelSats, _sparkSettings) is not { } swappedSats) return null;
+
+        var balanceAfterBtc = new Money(localBalanceSats + channelSats).ToUnit(MoneyUnit.BTC);
+        var thresholdBtc = new Money(node.MinimumBalanceThresholdSats).ToUnit(MoneyUnit.BTC);
+        var swappedBtc = new Money(swappedSats).ToUnit(MoneyUnit.BTC);
+        return $"Opening this channel takes {node.Name}'s local balance to {balanceAfterBtc:f8} BTC, above its {thresholdBtc:f8} BTC swap-out threshold. " +
+               $"Automatic liquidity management would swap out up to {swappedBtc:f8} BTC of this channel's outbound liquidity: you would pay swap fees and lose that outbound. Open it anyway?";
+    }
+
+    public async Task<long?> LocalBalanceSatsAsync(Node node)
+    {
+        // The node's LND gets no deadline of its own: an unreachable one must not hold the caller
         Lnrpc.ChannelBalanceResponse? balance;
         try
         {
@@ -64,13 +83,6 @@ public class SwapOutWarningService : ISwapOutWarningService
         }
         if (balance == null) return null;
 
-        var localBalanceSats = (long)(balance.LocalBalance?.Sat ?? 0) + (long)(balance.PendingOpenLocalBalance?.Sat ?? 0);
-        if (SwapOutForecast.SatsSwappedAfterOpen(node, localBalanceSats, channelSats, _sparkSettings) is not { } swappedSats) return null;
-
-        var balanceAfterBtc = new Money(localBalanceSats + channelSats).ToUnit(MoneyUnit.BTC);
-        var thresholdBtc = new Money(node.MinimumBalanceThresholdSats).ToUnit(MoneyUnit.BTC);
-        var swappedBtc = new Money(swappedSats).ToUnit(MoneyUnit.BTC);
-        return $"Opening this channel takes {node.Name}'s local balance to {balanceAfterBtc:f8} BTC, above its {thresholdBtc:f8} BTC swap-out threshold. " +
-               $"Automatic liquidity management would swap out up to {swappedBtc:f8} BTC of this channel's outbound liquidity: you would pay swap fees and lose that outbound. Open it anyway?";
+        return (long)(balance.LocalBalance?.Sat ?? 0) + (long)(balance.PendingOpenLocalBalance?.Sat ?? 0);
     }
 }

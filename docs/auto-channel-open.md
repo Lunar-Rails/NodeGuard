@@ -33,6 +33,8 @@ Each node runs in one of two modes:
 - **Recommendation**: the job only writes recommendations. They show on the Routing Management page, where an operator creates the request or dismisses the recommendation.
 - **Auto**: the job also promotes each recommendation itself, at the node's channel size. With the node in dry run, recommendations are still written but never promoted.
 
+**Swap-out.** A new channel adds its capacity to the node's local balance. When that would leave the balance over the node's swap-out threshold by enough for automatic liquidity management to swap it back out ([`SwapOutForecast`](../src/Services/SwapOutForecast.cs)), the job in Auto mode doesn't promote: the recommendation stays open on the panel and the job logs a warning. An operator who promotes it there gets the same warning and confirms. The balance is LND's local balance plus pending opens, plus what the run has already promoted. If it can't be read, nothing is promoted in that run.
+
 Promoting creates a `ChannelOperationRequest` to open a public channel to the peer from the node's funding wallet, at mempool's economy fee rate. From the panel the operator can change the capacity first. The request's description summarises the evidence, so an approver sees why it exists. Then:
 - With a **hot wallet** that needs no human signature, the template PSBT is built and `ChannelOpenJob` is scheduled straight away. If the template can't be built (no spendable coins), the request fails.
 - Otherwise the request stays **Pending** for the wallet's signers, like any other channel open.
@@ -93,4 +95,5 @@ A node without a funding wallet, channel size or budget is skipped, and the job 
 - **Evidence can be incomplete across downtime.** LND's HTLC event stream is best-effort: events are not persisted and delivery is not guaranteed. Some events may be replayed after restart, but forwards and refusals missed while NodeGuard is down cannot reliably be recovered.
 - **Earned fees are gross.** The rule doesn't weigh them against the on-chain cost of opening and closing the channel, or the cost of the capital locked in it.
 - **One size for every peer.** The channel doesn't grow with demand. A peer that needs more gets another recommendation once the cooldown has passed and it is short again.
+- **The swap-out check doesn't see requests still waiting for signatures.** A promoted open counts towards the node's balance only once LND reports it as pending, so opens promoted in earlier runs and not yet funded are left out.
 - **The budget is checked per recommendation.** In Recommendation mode several open recommendations may together exceed the remaining budget, and promoting from the panel doesn't check the budget again. The next run sees what was committed.
