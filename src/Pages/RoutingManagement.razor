@@ -541,6 +541,7 @@
     private ConfirmationModal _hotWalletPromotionConfirmationModal = null!;
     private ConfirmationModal _swapOutPromotionConfirmationModal = null!;
     private ChannelOpenRecommendation? _pendingPromotion;
+    private long _pendingPromotionCapacity;
     private string? _swapOutWarning;
     private readonly Dictionary<int, long> _editedCapacities = new();
     private long? _channelOpenCommittedSats;
@@ -938,6 +939,8 @@
     {
         if (_busy || LoggedUser is null || !_isFinanceManager || rec.NodeId != _selectedNode?.Id) return;
 
+        // Read once: the warning, the confirmation and the request must all be for the same amount
+        var capacity = GetEditedCapacity(rec);
         Wallet? wallet;
         _busy = true;
         try
@@ -945,7 +948,7 @@
             // The node as it is now, not as the page loaded it: its funding wallet may have changed since
             var node = await NodeRepository.GetById(rec.NodeId, false);
             wallet = node?.AutoChannelOpenWalletId is { } walletId ? await WalletRepository.GetById(walletId) : null;
-            _swapOutWarning = await SwapOutWarningService.ForChannelOpenAsync(rec.NodeId, GetEditedCapacity(rec));
+            _swapOutWarning = await SwapOutWarningService.ForChannelOpenAsync(rec.NodeId, capacity);
         }
         finally
         {
@@ -956,6 +959,7 @@
         if (wallet is { IsHotWallet: true })
         {
             _pendingPromotion = rec;
+            _pendingPromotionCapacity = capacity;
             await _hotWalletPromotionConfirmationModal.ShowModal();
             return;
         }
@@ -963,11 +967,12 @@
         if (_swapOutWarning != null)
         {
             _pendingPromotion = rec;
+            _pendingPromotionCapacity = capacity;
             await _swapOutPromotionConfirmationModal.ShowModal();
             return;
         }
 
-        await PromoteRecommendationCore(rec, isHotWallet: false);
+        await PromoteRecommendationCore(rec, capacity, isHotWallet: false);
     }
 
     private async Task HotWalletPromotionCloseConfirmationModal()
@@ -980,7 +985,7 @@
     {
         var rec = _pendingPromotion;
         await HotWalletPromotionCloseConfirmationModal();
-        if (rec is not null) await PromoteRecommendationCore(rec, isHotWallet: true);
+        if (rec is not null) await PromoteRecommendationCore(rec, _pendingPromotionCapacity, isHotWallet: true);
     }
 
     private async Task SwapOutPromotionCloseConfirmationModal()
@@ -993,16 +998,23 @@
     {
         var rec = _pendingPromotion;
         await SwapOutPromotionCloseConfirmationModal();
-        if (rec is not null) await PromoteRecommendationCore(rec, isHotWallet: false);
+        if (rec is not null) await PromoteRecommendationCore(rec, _pendingPromotionCapacity, isHotWallet: false);
     }
 
-    private async Task PromoteRecommendationCore(ChannelOpenRecommendation rec, bool isHotWallet)
+    private async Task PromoteRecommendationCore(ChannelOpenRecommendation rec, long capacity, bool isHotWallet)
     {
         if (_busy || LoggedUser is null || !_isFinanceManager || rec.NodeId != _selectedNode?.Id) return;
+
+        // The field no longer shows the amount that was checked and confirmed, so that amount is not the operator's
+        if (GetEditedCapacity(rec) != capacity)
+        {
+            ToastService.ShowError("The capacity changed while the request was being checked. Review it and try again.");
+            return;
+        }
+
         _busy = true;
         try
         {
-            var capacity = GetEditedCapacity(rec);
             var (ok, error) = await ChannelOpenPromotionService.Promote(rec.Id, capacity, LoggedUser.Id);
             if (!ok)
             {
