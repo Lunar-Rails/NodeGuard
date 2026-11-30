@@ -942,7 +942,9 @@
         _busy = true;
         try
         {
-            wallet = _selectedNode.AutoChannelOpenWalletId is { } walletId ? await WalletRepository.GetById(walletId) : null;
+            // The node as it is now, not as the page loaded it: its funding wallet may have changed since
+            var node = await NodeRepository.GetById(rec.NodeId, false);
+            wallet = node?.AutoChannelOpenWalletId is { } walletId ? await WalletRepository.GetById(walletId) : null;
             _swapOutWarning = await SwapOutWarningService.ForChannelOpenAsync(rec.NodeId, GetEditedCapacity(rec));
         }
         finally
