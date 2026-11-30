@@ -249,7 +249,7 @@
                                         <td class="r">@Sats(rec.UsableLocalSats) <span class="pk">/ @Sats(rec.PeerCapacitySats)</span></td>
                                         @* The channel opens charging this, so it is worth seeing before promoting. *@
                                         <td class="r">
-                                            @if (rec.InheritedFeeRatePpm is > 0)
+                                            @if (rec.InheritedFeeRatePpm is >= 0)
                                             {
                                                 <span class="pk">@rec.InheritedFeeRatePpm ppm / @(rec.InheritedBaseFeeMsat ?? 0) msat</span>
                                             }
