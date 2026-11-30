@@ -111,6 +111,8 @@ public class WithdrawalRbfBumpE2ETests : E2ETestBase
                  && s[withdrawal.RequestId].Status == WITHDRAWAL_REQUEST_STATUS.WithdrawalBumped,
             attempts: 30, delay: TimeSpan.FromSeconds(2), what: "bump pending confirmation, original bumped");
         statuses[bump.RequestId].TxId.Should().Be(bump.Txid);
+        statuses[bump.RequestId].BumpingRequestId.Should().Be(withdrawal.RequestId, "the replacement says which request it replaces");
+        statuses[withdrawal.RequestId].HasBumpingRequestId.Should().BeFalse("the original replaces nothing");
 
         // 4. Guards: a bumped request cannot be bumped again, a bump must raise the fee rate, and an unknown txid is not found.
         var bumpAgain = () => client.BumpWithdrawalAsync(new BumpWithdrawalRequest

@@ -1541,7 +1541,7 @@ public class NodeGuardService : Nodeguard.NodeGuardService.NodeGuardServiceBase,
                 confirmations = (ulong)(nbxplorerStatus?.Confirmations ?? 0);
             }
 
-            withdrawalsResponses.Add(new WithdrawalRequest
+            var response = new WithdrawalRequest
             {
                 RequestId = withdrawalRequest.Id,
                 Status = WithdrawalEventMapper.ToProtoStatus(withdrawalRequest.Status),
@@ -1550,7 +1550,14 @@ public class NodeGuardService : Nodeguard.NodeGuardService.NodeGuardServiceBase,
                 Confirmations = confirmations,
                 TxId = withdrawalRequest.TxId ?? "",
                 RequestMetadata = withdrawalRequest.RequestMetadata ?? "",
-            });
+            };
+
+            if (withdrawalRequest.BumpingWalletWithdrawalRequestId != null)
+            {
+                response.BumpingRequestId = withdrawalRequest.BumpingWalletWithdrawalRequestId.Value;
+            }
+
+            withdrawalsResponses.Add(response);
         }
 
         return new GetWithdrawalsRequestStatusResponse()
