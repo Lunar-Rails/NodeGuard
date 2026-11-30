@@ -13,7 +13,7 @@ The job looks at every peer we have an open channel with that refused at least o
 | 1 | **The route works.** Fees earned on settled forwards out to the peer over the last `AUTO_CHANNEL_OPEN_LOOKBACK_DAYS` are at least `AUTO_CHANNEL_OPEN_MIN_EARNED_FEE_SATS`. | 7 days, 50,000 sats |
 | 2 | **We were short recently.** Forwards to the peer refused with `INSUFFICIENT_BALANCE` over the last `AUTO_CHANNEL_OPEN_SHORTAGE_HOURS` number at least `AUTO_CHANNEL_OPEN_MIN_REFUSALS`. | 6 h, 5 refusals |
 | 3 | **We are still short now.** Usable outbound to the peer (local balance minus the channel reserve) is below `AUTO_CHANNEL_OPEN_LOW_OUTBOUND_PCT` of the capacity we have with it. | 20% |
-| 4 | **Not on cooldown.** No recommendation to the peer was promoted or dismissed in the last `AUTO_CHANNEL_OPEN_PEER_COOLDOWN_HOURS`. | 12 h |
+| 4 | **Not on cooldown.** No recommendation to the peer was promoted or dismissed in the last `AUTO_CHANNEL_OPEN_PEER_COOLDOWN_HOURS`. | 6 h |
 | 5 | **The channel has a price.** LND reports an outbound fee policy for at least one channel to the peer. | |
 | 6 | **The node can pay for it.** The node's channel size fits both the funding wallet and the remaining budget. | |
 
@@ -73,7 +73,7 @@ What counts as committed is the capacity of every channel open request from the 
 | `AUTO_CHANNEL_OPEN_SHORTAGE_HOURS` | 6 | Window for refused forwards. |
 | `AUTO_CHANNEL_OPEN_MIN_REFUSALS` | 5 | Minimum refused forwards in that window. |
 | `AUTO_CHANNEL_OPEN_LOW_OUTBOUND_PCT` | 20 | Usable outbound must be below this share of the capacity with the peer. |
-| `AUTO_CHANNEL_OPEN_PEER_COOLDOWN_HOURS` | 12 | Cooldown after a promotion or dismissal. |
+| `AUTO_CHANNEL_OPEN_PEER_COOLDOWN_HOURS` | 6 | Cooldown after a promotion or dismissal. |
 | `AUTO_CHANNEL_OPEN_MAX_PLANS_PER_RUN` | 5 | Most recommendations per node per run. |
 | `AUTO_CHANNEL_OPEN_DEFAULT_BUDGET_REFRESH_HOURS` | 720 | Budget period when the node sets none. |
 | `AUTO_CHANNEL_OPEN_JOB_INTERVAL_MINUTES` | 30 | Job interval; 1 in a dev environment. |
