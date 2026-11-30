@@ -54,7 +54,7 @@ Reserved peers are evaluated ahead of the others in each run, so the per-run cap
 
 ## Lifecycle
 
-A recommendation is one row per node and peer, recycled from one run to the next. Its status:
+Every recommendation is kept. A peer has at most one open recommendation, refreshed from one run to the next while the peer keeps qualifying. Once it is promoted, dismissed or expired it is history and is never reused: the peer gets a new one the next time it qualifies. Its status:
 
 | Status | Meaning |
 |---|---|
@@ -64,9 +64,11 @@ A recommendation is one row per node and peer, recycled from one run to the next
 | **Expired** | It was open and the peer no longer qualifies. |
 | **Failed** | Its request ended Failed or Cancelled, so no channel was ever opened. |
 
-Every run first marks all open rows expired, then reopens the ones whose peer still qualifies, with fresh evidence. The panel therefore always shows the latest run, and a recommendation disappears as soon as its peer stops qualifying, for example once the refusals are older than the shortage window.
+Every run refreshes the open rows whose peer still qualifies, with fresh evidence, and then marks expired the ones it did not refresh. The panel therefore always shows the latest run, and a recommendation leaves it as soon as its peer stops qualifying, for example once the refusals are older than the shortage window.
 
-**Cooldown.** Promoting or dismissing a recommendation suppresses its peer for `AUTO_CHANNEL_OPEN_PEER_COOLDOWN_HOURS`. A promotion whose request was rejected counts as a decision and keeps the cooldown. One whose request failed or was cancelled is marked Failed and releases the peer at once, since the peer never got its channel. A promoted row whose request hasn't finished yet is never reopened, whatever the evidence.
+**History.** The Routing Management page lists the node's past recommendations under the open ones, latest first, in pages of 20: when each stopped being open, the evidence it had, the outcome (opened, in progress, dismissed, failed or expired) and the channel request it created. Nothing is deleted, so a peer whose opens keep failing in Auto mode adds a Failed row per attempt, and a peer that keeps dropping in and out of qualifying adds an Expired row each time.
+
+**Cooldown.** Promoting or dismissing a recommendation suppresses its peer for `AUTO_CHANNEL_OPEN_PEER_COOLDOWN_HOURS`. A promotion whose request was rejected counts as a decision and keeps the cooldown. One whose request failed or was cancelled is marked Failed and releases the peer at once, since the peer never got its channel. While a promoted row's request hasn't finished, the peer gets no new recommendation, whatever the evidence.
 
 ## Budget
 

@@ -25,8 +25,8 @@ using NodeGuard.Data.Models;
 namespace NodeGuard.Data.Repositories;
 
 /// <summary>
-/// The upsert owns when a peer may be proposed again, so these cover the recycling rules rather
-/// than the persistence mechanics.
+/// The upsert owns when a peer may be proposed again and which rows survive as history, so these
+/// cover those rules rather than the persistence mechanics.
 /// </summary>
 public class ChannelOpenRecommendationRepositoryTests
 {
@@ -77,7 +77,7 @@ public class ChannelOpenRecommendationRepositoryTests
         };
 
     [Fact]
-    public async Task Upsert_ExpiredRow_IsReopenedWithTheNewEvidence()
+    public async Task Upsert_ExpiredRow_IsKeptAndANewRowOpened()
     {
         var (sut, seed) = SetupDb();
         seed.ChannelOpenRecommendations.Add(Stored(ChannelOpenRecommendationStatus.Expired));
@@ -89,10 +89,31 @@ public class ChannelOpenRecommendationRepositoryTests
         persisted!.Status.Should().Be(ChannelOpenRecommendationStatus.Open);
         persisted.SuggestedCapacitySats.Should().Be(4_000_000);
         persisted.Refusals.Should().Be(7);
+
+        // It was shown and nobody acted on it; that is history too, with the evidence it had.
+        var expired = await seed.ChannelOpenRecommendations.AsNoTracking()
+            .SingleAsync(x => x.Id != persisted.Id);
+        expired.Status.Should().Be(ChannelOpenRecommendationStatus.Expired);
+        expired.SuggestedCapacitySats.Should().Be(1_000_000);
     }
 
     [Fact]
-    public async Task Upsert_DismissedRow_IsRecycledAndTheReasonCleared()
+    public async Task Upsert_OpenRow_IsRefreshedInPlace()
+    {
+        var (sut, seed) = SetupDb();
+        seed.ChannelOpenRecommendations.Add(Stored(ChannelOpenRecommendationStatus.Open));
+        await seed.SaveChangesAsync();
+
+        var (persisted, error) = await sut.Upsert(Plan());
+
+        // One row per stretch of qualifying, not one per run.
+        error.Should().BeNull();
+        persisted!.SuggestedCapacitySats.Should().Be(4_000_000);
+        (await seed.ChannelOpenRecommendations.AsNoTracking().CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Upsert_DismissedRow_IsKeptAndANewRowOpened()
     {
         var (sut, seed) = SetupDb();
         seed.ChannelOpenRecommendations.Add(
@@ -107,10 +128,16 @@ public class ChannelOpenRecommendationRepositoryTests
         persisted!.Status.Should().Be(ChannelOpenRecommendationStatus.Open);
         persisted.DismissReason.Should().BeNull();
         persisted.SuggestedCapacitySats.Should().Be(4_000_000);
+
+        var dismissed = await seed.ChannelOpenRecommendations.AsNoTracking()
+            .SingleAsync(x => x.Id != persisted.Id);
+        dismissed.Status.Should().Be(ChannelOpenRecommendationStatus.Dismissed);
+        dismissed.DismissReason.Should().Be("not now");
+        dismissed.SuggestedCapacitySats.Should().Be(1_000_000);
     }
 
     [Fact]
-    public async Task Upsert_FailedRow_IsRecycledAndTheLinkCleared()
+    public async Task Upsert_FailedRow_IsKeptAndANewRowOpened()
     {
         var (sut, seed) = SetupDb();
         seed.ChannelOpenRecommendations.Add(
@@ -125,6 +152,33 @@ public class ChannelOpenRecommendationRepositoryTests
         persisted!.Status.Should().Be(ChannelOpenRecommendationStatus.Open);
         persisted.SuggestedCapacitySats.Should().Be(4_000_000);
         persisted.ChannelOperationRequestId.Should().BeNull();
+
+        var failed = await seed.ChannelOpenRecommendations.AsNoTracking()
+            .SingleAsync(x => x.Id != persisted.Id);
+        failed.Status.Should().Be(ChannelOpenRecommendationStatus.Failed);
+        failed.ChannelOperationRequestId.Should().Be(55);
+    }
+
+    [Fact]
+    public async Task Upsert_PeerWithHistoryAndAnOpenRow_RefreshesTheOpenRow()
+    {
+        var (sut, seed) = SetupDb();
+        seed.ChannelOpenRecommendations.Add(
+            Stored(ChannelOpenRecommendationStatus.Dismissed, dismissReason: "not now"));
+        await seed.SaveChangesAsync();
+        seed.ChannelOpenRecommendations.Add(Stored(ChannelOpenRecommendationStatus.Open));
+        await seed.SaveChangesAsync();
+
+        var (persisted, error) = await sut.Upsert(Plan());
+
+        // A third row here would break the one-open-row-per-peer index in Postgres.
+        error.Should().BeNull();
+        persisted!.Status.Should().Be(ChannelOpenRecommendationStatus.Open);
+        var statuses = await seed.ChannelOpenRecommendations.AsNoTracking().Select(x => x.Status).ToListAsync();
+        statuses.Should().BeEquivalentTo(new[]
+        {
+            ChannelOpenRecommendationStatus.Dismissed, ChannelOpenRecommendationStatus.Open
+        });
     }
 
     [Fact]
@@ -153,7 +207,7 @@ public class ChannelOpenRecommendationRepositoryTests
     [InlineData(ChannelOperationRequestStatus.Failed)]
     [InlineData(ChannelOperationRequestStatus.Cancelled)]
     [InlineData(ChannelOperationRequestStatus.Rejected)]
-    public async Task Upsert_PromotedRowWhoseOpenResolved_IsRecycledAndTheLinkCleared(
+    public async Task Upsert_PromotedRowWhoseOpenResolved_IsKeptWithItsRequestAndANewRowOpened(
         ChannelOperationRequestStatus resolved)
     {
         var (sut, seed) = SetupDb();
@@ -172,6 +226,11 @@ public class ChannelOpenRecommendationRepositoryTests
         persisted!.Status.Should().Be(ChannelOpenRecommendationStatus.Open);
         persisted.SuggestedCapacitySats.Should().Be(4_000_000);
         persisted.ChannelOperationRequestId.Should().BeNull();
+
+        var promoted = await seed.ChannelOpenRecommendations.AsNoTracking()
+            .SingleAsync(x => x.Id != persisted.Id);
+        promoted.Status.Should().Be(ChannelOpenRecommendationStatus.Promoted);
+        promoted.ChannelOperationRequestId.Should().Be(55);
     }
 
     [Fact]
@@ -252,6 +311,73 @@ public class ChannelOpenRecommendationRepositoryTests
             ["03a"] = now.AddDays(-1),
             ["03b"] = now.AddDays(-4),
         });
+    }
+
+    [Fact]
+    public async Task GetLastDecisionByPeer_SeveralDecisionsOnOnePeer_ReturnsTheLatest()
+    {
+        var (sut, seed) = SetupDb();
+        var now = DateTimeOffset.UtcNow;
+
+        seed.ChannelOpenRecommendations.AddRange(
+            Row(NodeId, Peer, ChannelOpenRecommendationStatus.Promoted, updatedAt: now.AddDays(-9)),
+            Row(NodeId, Peer, ChannelOpenRecommendationStatus.Dismissed, updatedAt: now.AddHours(-1)),
+            Row(NodeId, Peer, ChannelOpenRecommendationStatus.Dismissed, updatedAt: now.AddDays(-3)));
+        await seed.SaveChangesAsync();
+
+        var result = await sut.GetLastDecisionByPeer(NodeId);
+
+        // An older decision winning would end the cooldown early and re-propose the peer.
+        result.Should().BeEquivalentTo(new Dictionary<string, DateTimeOffset> { [Peer] = now.AddHours(-1) });
+    }
+
+    [Fact]
+    public async Task GetHistoryByNode_ReturnsThatNodesPastRows_LatestFirst()
+    {
+        var (sut, seed) = SetupDb();
+        var now = DateTimeOffset.UtcNow;
+        seed.ChannelOperationRequests.Add(new ChannelOperationRequest
+        {
+            Id = 55,
+            RequestType = OperationRequestType.Open,
+            Status = ChannelOperationRequestStatus.OnChainConfirmed
+        });
+        var promoted = Row(NodeId, "03promoted", ChannelOpenRecommendationStatus.Promoted, updatedAt: now.AddDays(-2));
+        promoted.ChannelOperationRequestId = 55;
+        seed.ChannelOpenRecommendations.AddRange(
+            promoted,
+            Row(NodeId, "03failed", ChannelOpenRecommendationStatus.Failed, updatedAt: now.AddDays(-3)),
+            Row(NodeId, "03dismissed", ChannelOpenRecommendationStatus.Dismissed, updatedAt: now.AddDays(-1)),
+            Row(NodeId, "03open", ChannelOpenRecommendationStatus.Open, updatedAt: now),
+            Row(NodeId, "03expired", ChannelOpenRecommendationStatus.Expired, updatedAt: now.AddDays(-4)),
+            Row(2, "03otherNode", ChannelOpenRecommendationStatus.Promoted, updatedAt: now));
+        await seed.SaveChangesAsync();
+
+        var (result, total) = await sut.GetHistoryByNode(NodeId, skip: 0, take: 10);
+
+        total.Should().Be(4);
+
+        result.Select(x => x.PeerPubKey).Should().Equal("03dismissed", "03promoted", "03failed", "03expired");
+        result[1].ChannelOperationRequest!.Status.Should().Be(ChannelOperationRequestStatus.OnChainConfirmed);
+    }
+
+    [Fact]
+    public async Task GetHistoryByNode_SecondPage_SkipsTheLatestAndStillCountsEveryRow()
+    {
+        var (sut, seed) = SetupDb();
+        var now = DateTimeOffset.UtcNow;
+        seed.ChannelOpenRecommendations.AddRange(
+            Row(NodeId, "03old", ChannelOpenRecommendationStatus.Dismissed, updatedAt: now.AddDays(-3)),
+            Row(NodeId, "03new", ChannelOpenRecommendationStatus.Dismissed, updatedAt: now.AddDays(-1)),
+            Row(NodeId, "03mid", ChannelOpenRecommendationStatus.Failed, updatedAt: now.AddDays(-2)));
+        await seed.SaveChangesAsync();
+
+        var (firstPage, _) = await sut.GetHistoryByNode(NodeId, skip: 0, take: 2);
+        var (secondPage, total) = await sut.GetHistoryByNode(NodeId, skip: 2, take: 2);
+
+        firstPage.Select(x => x.PeerPubKey).Should().Equal("03new", "03mid");
+        secondPage.Select(x => x.PeerPubKey).Should().Equal("03old");
+        total.Should().Be(3);
     }
 
     [Fact]

@@ -41,7 +41,7 @@ public enum ChannelOpenRecommendationStatus
     /// Rejected by an operator; suppresses the peer for the cooldown.
     Dismissed = 2,
 
-    /// Not reproduced by the latest run. Re-opened in place if the peer qualifies again.
+    /// Was open and a later run did not reproduce it. Nobody decided on it.
     Expired = 3,
 
     /// Promoted, but the channel never opened — the request failed or was cancelled. Unlike a
@@ -52,7 +52,8 @@ public enum ChannelOpenRecommendationStatus
 /// Kept distinct from <see cref="ChannelOperationRequest"/>: a request is a funding instruction
 /// awaiting treasury, a recommendation is evidence an operator may promote or dismiss.
 /// <para>
-/// One row per (<see cref="NodeId"/>, <see cref="PeerPubKey"/>) — keyed by peer, not channel.
+/// Keyed by peer, not channel. A peer has at most one Open row; every other row is history and is
+/// never reused, so the peer gets a new row the next time it qualifies.
 /// </para>
 public class ChannelOpenRecommendation : Entity
 {

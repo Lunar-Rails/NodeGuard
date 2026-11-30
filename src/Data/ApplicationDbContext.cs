@@ -180,10 +180,16 @@ namespace NodeGuard.Data
                 .HasForeignKey(x => x.ChannelOperationRequestId)
                 .OnDelete(DeleteBehavior.SetNull);
 
-            // One recommendation per peer per node — the job upserts on this. Keyed by peer rather
-            // than channel because non-strict forwarding splits one signal across a peer's channels.
+            // Keyed by peer rather than channel because non-strict forwarding splits one signal across
+            // a peer's channels. Past rows pile up as history, so the lookup index is not unique.
             modelBuilder.Entity<ChannelOpenRecommendation>()
-                .HasIndex(x => new { x.NodeId, x.PeerPubKey }).IsUnique();
+                .HasIndex(x => new { x.NodeId, x.PeerPubKey });
+
+            // One Open recommendation per peer per node — the job upserts on this.
+            modelBuilder.Entity<ChannelOpenRecommendation>()
+                .HasIndex(x => new { x.NodeId, x.PeerPubKey }, "IX_ChannelOpenRecommendations_Open")
+                .IsUnique()
+                .HasFilter("\"Status\" = 0");
 
             modelBuilder.Entity<ReservedChannelOpenPeer>()
                 .HasOne(x => x.Node)

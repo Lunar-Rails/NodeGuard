@@ -28,8 +28,15 @@ public interface IChannelOpenRecommendationRepository
     Task<List<ChannelOpenRecommendation>> GetOpenByNode(int nodeId);
 
     /// <summary>
-    /// A promotion whose channel open is still unresolved is left untouched; every other row is
-    /// recycled into a fresh Open one. The returned row's status tells the caller which case it hit.
+    /// One page of the node's recommendations that are no longer open, latest change first, each with
+    /// its channel request, and how many there are in all.
+    /// </summary>
+    Task<(List<ChannelOpenRecommendation> Rows, int Total)> GetHistoryByNode(int nodeId, int skip, int take);
+
+    /// <summary>
+    /// Refreshes the peer's Open row; a promotion whose channel open is still unresolved is left
+    /// untouched. Otherwise inserts, so every past row stays as history. The returned row's status
+    /// tells the caller which case it hit.
     /// </summary>
     Task<(ChannelOpenRecommendation? Persisted, string? Error)> Upsert(ChannelOpenRecommendation recommendation);
 
@@ -41,10 +48,10 @@ public interface IChannelOpenRecommendationRepository
         ChannelOpenRecommendationStatus expectedStatus);
 
     /// <summary>
-    /// Runs first each cycle; the upsert re-opens what still qualifies, so the panel is always the
-    /// latest run's output.
+    /// Expires the open rows whose evidence is older than <paramref name="notSeenSince"/>. Runs last
+    /// each cycle with the run's start, so the panel is always the latest run's output.
     /// </summary>
-    Task<int> ExpireOpen(int nodeId);
+    Task<int> ExpireOpen(int nodeId, DateTimeOffset notSeenSince);
 
     /// <summary>
     /// Flips a <c>Promoted</c> row whose channel never opened to <c>Failed</c>. The promotion was a
@@ -56,7 +63,8 @@ public interface IChannelOpenRecommendationRepository
     Task<int> FailUnrealizedPromotions(int nodeId);
 
     /// <summary>
-    /// Feeds the per-peer cooldown, which is what stops a drained sink peer being re-proposed every run.
+    /// Each peer's latest promotion or dismissal. Feeds the per-peer cooldown, which is what stops a
+    /// drained sink peer being re-proposed every run.
     /// </summary>
     Task<Dictionary<string, DateTimeOffset>> GetLastDecisionByPeer(int nodeId);
 }
