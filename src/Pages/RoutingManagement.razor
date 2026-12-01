@@ -1010,6 +1010,9 @@
         _ => rec.ChannelOperationRequest switch
         {
             { Status: ChannelOperationRequestStatus.OnChainConfirmed } => "opened",
+            // What the job will make of the row on its next run, which never comes for a node it skips.
+            { Status: ChannelOperationRequestStatus.Rejected } => "dismissed",
+            { Status: ChannelOperationRequestStatus.Failed or ChannelOperationRequestStatus.Cancelled } => "failed",
             { IsFinalized: false } => "in progress",
             _ => "promoted"
         }
