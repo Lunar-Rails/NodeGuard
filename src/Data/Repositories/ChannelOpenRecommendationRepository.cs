@@ -93,9 +93,29 @@ public class ChannelOpenRecommendationRepository : IChannelOpenRecommendationRep
 
             if (latest is { Status: ChannelOpenRecommendationStatus.Open })
             {
-                CopyEvidence(from: recommendation, to: latest);
-                latest.SetUpdateDatetime();
-                await context.SaveChangesAsync();
+                // Locked and read again: an operator may have decided the row since the read above, and
+                // a decided row is history that keeps the evidence it was decided on.
+                await using var transaction = context.Database.IsRelational()
+                    ? await context.Database.BeginTransactionAsync()
+                    : null;
+                if (transaction != null)
+                {
+                    await context.Database.ExecuteSqlAsync(
+                        $"SELECT 1 FROM \"ChannelOpenRecommendations\" WHERE \"Id\" = {latest.Id} FOR UPDATE");
+                    await context.Entry(latest).ReloadAsync();
+                }
+
+                if (latest.Status == ChannelOpenRecommendationStatus.Open)
+                {
+                    CopyEvidence(from: recommendation, to: latest);
+                    latest.SetUpdateDatetime();
+                    await context.SaveChangesAsync();
+                }
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync();
+                }
 
                 return (latest, null);
             }
