@@ -120,9 +120,17 @@ public class ChannelOpenRecommendationRepository : IChannelOpenRecommendationRep
                 return (latest, null);
             }
 
-            // A plan only reaches this point for a peer already past its cooldown, so the one reason
-            // left to hold a row back is a promotion whose channel open has not resolved yet.
+            // A promotion whose channel open has not resolved yet holds the row back.
             if (latest is { Status: ChannelOpenRecommendationStatus.Promoted, ChannelOperationRequest.IsFinalized: false })
+            {
+                return (latest, null);
+            }
+
+            // The plan was made on cooldowns read at the start of the run: a decision taken since then
+            // is only visible here, and it holds the row back too.
+            var cooldownCutoff = DateTimeOffset.UtcNow.AddHours(-Constants.AUTO_CHANNEL_OPEN_PEER_COOLDOWN_HOURS);
+            if (latest is { Status: ChannelOpenRecommendationStatus.Promoted or ChannelOpenRecommendationStatus.Dismissed }
+                && latest.UpdateDatetime > cooldownCutoff)
             {
                 return (latest, null);
             }

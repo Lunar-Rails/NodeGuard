@@ -136,6 +136,27 @@ public class ChannelOpenRecommendationRepositoryTests
         dismissed.SuggestedCapacitySats.Should().Be(1_000_000);
     }
 
+    [Theory]
+    [InlineData(ChannelOpenRecommendationStatus.Dismissed)]
+    [InlineData(ChannelOpenRecommendationStatus.Promoted)]
+    public async Task Upsert_RowDecidedInsideTheCooldown_IsLeftUntouchedAndNoRowOpened(
+        ChannelOpenRecommendationStatus decided)
+    {
+        var (sut, seed) = SetupDb();
+        var stored = Stored(decided);
+        stored.UpdateDatetime = DateTimeOffset.UtcNow.AddMinutes(-5);
+        seed.ChannelOpenRecommendations.Add(stored);
+        await seed.SaveChangesAsync();
+
+        // The job planned on cooldowns read before this decision, so the upsert is where it shows.
+        var (persisted, error) = await sut.Upsert(Plan());
+
+        error.Should().BeNull();
+        persisted!.Status.Should().Be(decided);
+        persisted.SuggestedCapacitySats.Should().Be(1_000_000);
+        (await seed.ChannelOpenRecommendations.AsNoTracking().CountAsync()).Should().Be(1);
+    }
+
     [Fact]
     public async Task Upsert_FailedRow_IsKeptAndANewRowOpened()
     {

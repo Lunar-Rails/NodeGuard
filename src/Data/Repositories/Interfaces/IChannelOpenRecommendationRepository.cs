@@ -34,9 +34,9 @@ public interface IChannelOpenRecommendationRepository
     Task<(List<ChannelOpenRecommendation> Rows, int Total)> GetHistoryByNode(int nodeId, int skip, int take);
 
     /// <summary>
-    /// Refreshes the peer's Open row; a promotion whose channel open is still unresolved is left
-    /// untouched. Otherwise inserts, so every past row stays as history. The returned row's status
-    /// tells the caller which case it hit.
+    /// Refreshes the peer's Open row; a promotion whose channel open is still unresolved, or a
+    /// decision still inside the peer cooldown, is left untouched. Otherwise inserts, so every past
+    /// row stays as history. The returned row's status tells the caller which case it hit.
     /// </summary>
     Task<(ChannelOpenRecommendation? Persisted, string? Error)> Upsert(ChannelOpenRecommendation recommendation);
 

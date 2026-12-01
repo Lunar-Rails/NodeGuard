@@ -358,7 +358,7 @@ public class AutoChannelOpenJob : IJob
         // claiming a creation that did not happen would repeat every run until the open resolves.
         if (recommendation.Status != ChannelOpenRecommendationStatus.Open)
         {
-            _logger.LogDebug("Node {NodeName}: skipping {Peer}, a channel open to it is still in progress",
+            _logger.LogDebug("Node {NodeName}: skipping {Peer}, it was just decided or a channel open to it is still in progress",
                 node.Name, plan.PeerPubKey);
 
             return false;
