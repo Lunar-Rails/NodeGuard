@@ -1,6 +1,6 @@
 # Auto channel open
 
-Auto channel open proposes a new channel to a peer when two things are true: the route to that peer has been earning us fees, and we have recently been turning payments to it away for lack of outbound liquidity. The channel always has the same size, set per node. Peers we want channels with regardless, such as a swap service, can be [reserved](#reserved-peers) a share of the budget.
+Auto channel open proposes a new channel to a peer when two things are true: the route to that peer has been earning us fees, and we have recently been turning payments to it away for lack of outbound liquidity. The channel always has the same size, set per node. Peers we want channels with regardless can be [reserved](#reserved-peers) a share of the budget. A swap provider the node swaps out through [never gets one](#swap-providers).
 
 [`AutoChannelOpenJob`](../src/Jobs/AutoChannelOpenJob.cs) runs every 30 minutes (every minute in a dev environment) as part of the routing engine (see [routing-engine.md](routing-engine.md)). It writes recommendations, which an operator promotes from the Routing Management page. In **Auto** mode the job promotes them itself. Either way a promotion only creates a channel open request: funding still goes through the usual approval and signing flow.
 
@@ -27,6 +27,24 @@ The size is never adjusted: a peer whose channel doesn't fit the wallet or the b
 - Outbound and capacity come from LND's `ListChannels` at the time of the run. Check 3 matters because the refusals are history: a rebalance or a payment the other way may have refilled the peer since.
 - What the wallet can fund is computed from the wallet's spendable coins (locked and frozen ones excluded) at mempool's hour fee rate, leaving room for the funding fee and a change output.
 
+## Swap providers
+
+A node gets no recommendation to a swap provider it swaps out through. The swap-outs are our own payments to the provider, so they would drain the new channel as soon as it opened.
+
+A node swaps out through every provider it gives a weight above 0 (Loop alone when none has one), however small the weight. The provider's Lightning nodes are listed by pubkey (see below). A peer on the list of such a provider is rejected before any other check, [reserved](#reserved-peers) or not, and logged with the reason. An open recommendation to it expires on the next run. A provider the node gives no weight is treated like any other peer.
+
+The check is only on recommendations: a channel open request created by hand is not stopped.
+
+Each provider's list has a default, the provider's mainnet nodes:
+
+| Variable | Default |
+|---|---|
+| `LOOP_NODE_PUBKEYS` | `021c97a90a411ff2b10dc2a8e32de2f29d2fa49d41bfbb52bd416e460db0747d0d` |
+| `FORTYSWAP_NODE_PUBKEYS` | empty: 40swap is not blocked until its nodes are listed |
+| `SPARK_NODE_PUBKEYS` | `039174f846626c6053ba80f5443d0db33da384f1dde135bf7080ba1eec465019c3`, `02a98e8c590a1b5602049d6b21d8f4c8861970aa310762f42eae1b2be88372e924` |
+
+Setting a variable replaces its default, it does not add to it: list every pubkey, comma-separated. An empty value clears the list, so that provider is no longer blocked.
+
 ## Modes and promotion
 
 Each node runs in one of two modes:
@@ -43,11 +61,12 @@ Promoting creates a `ChannelOperationRequest` to open a public channel to the pe
 
 ## Reserved peers
 
-Some peers need channels whether or not they earn us anything. A swap service such as Loop is the usual case: our swap-outs are our own payments to it, not forwards, so the route to it never earns fees and never passes check 1. Each node can list such peers on the Nodes page (Automatic Channel Opening ▸ Reserved Peers). Each one is a node registered in NodeGuard, picked from a list, with a share of the budget in percent, a fee rate and a base fee. The shares of a node add up to at most 100%. Both fees are required.
+Some peers need channels whether or not they earn us anything: a peer we mostly pay ourselves rather than forward to never earns fees on the route, so it never passes check 1. Each node can list such peers on the Nodes page (Automatic Channel Opening ▸ Reserved Peers). Each one is a node registered in NodeGuard, picked from a list, with a share of the budget in percent, a fee rate and a base fee. The shares of a node add up to at most 100%. Both fees are required.
 
 A reserved peer skips the evidence (checks 1, 2 and 5). It qualifies when:
 - the usable outbound to it is below `AUTO_CHANNEL_OPEN_LOW_OUTBOUND_PCT` of the capacity we have with it, or we have no channel with it at all;
 - it is not on cooldown;
+- it is not a [swap provider](#swap-providers) the node swaps out through;
 - the node's channel size fits the funding wallet and the budget left for it (see below).
 
 Reserved peers are evaluated ahead of the others in each run, so the per-run cap can't crowd them out. Their recommendations show a **reserved** badge on the Routing Management page, and the panel shows what each share has committed this period.
@@ -81,7 +100,7 @@ What counts as committed is the capacity of every channel open request from the 
 - A reserved peer uses its own share first, then the unreserved part.
 - Committed sats count against the peer the request opens to, so an open made by hand to a reserved peer uses up its share too. Whatever a reserved peer commits beyond its share comes out of the unreserved part.
 
-For example, with a 10 BTC budget and Loop reserved at 30%, other peers can commit at most 7 BTC, and Loop up to 3 BTC on its own share plus whatever the others leave of the 7.
+For example, with a 10 BTC budget and a peer reserved at 30%, other peers can commit at most 7 BTC, and the reserved peer up to 3 BTC on its own share plus whatever the others leave of the 7.
 
 ## Settings
 
@@ -99,6 +118,7 @@ For example, with a 10 BTC budget and Loop reserved at 30%, other peers can comm
 | `AUTO_CHANNEL_OPEN_MAX_PLANS_PER_RUN` | 5 | Most recommendations per node per run. |
 | `AUTO_CHANNEL_OPEN_DEFAULT_BUDGET_REFRESH_HOURS` | 720 | Budget period when the node sets none. |
 | `AUTO_CHANNEL_OPEN_JOB_INTERVAL_MINUTES` | 30 | Job interval; 1 in a dev environment. |
+| `LOOP_NODE_PUBKEYS`, `FORTYSWAP_NODE_PUBKEYS`, `SPARK_NODE_PUBKEYS` | see [Swap providers](#swap-providers) | Pubkeys of each swap provider's Lightning nodes, comma-separated. |
 
 **Per node**, on the Nodes page (liquidity management ▸ Automatic Channel Opening):
 - **Enable automatic channel opening** and the **mode**.

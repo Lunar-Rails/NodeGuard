@@ -64,6 +64,9 @@ public class SwapOutWarningServiceTests
         });
     }
 
+    // In the culture the warning is written in, so the decimal separator matches on any machine.
+    private static string Btc(decimal btc) => $"{btc:f8} BTC";
+
     [Fact]
     public async Task AnOpenThatTakesTheBalanceOverTheThreshold_WarnsWithTheAmounts()
     {
@@ -72,7 +75,7 @@ public class SwapOutWarningServiceTests
 
         var warning = await BuildService().ForChannelOpenAsync(NodeId, 500_000);
 
-        warning.Should().Contain("alice").And.Contain("0.01450000 BTC").And.Contain("0.01000000 BTC").And.Contain("0.00450000 BTC");
+        warning.Should().Contain("alice").And.Contain(Btc(0.0145m)).And.Contain(Btc(0.01m)).And.Contain(Btc(0.0045m));
     }
 
     [Fact]
@@ -83,7 +86,7 @@ public class SwapOutWarningServiceTests
 
         var warning = await BuildService().ForChannelOpenAsync(NodeId, 500_000);
 
-        warning.Should().Contain("could earn routing fees").And.Contain("Balance Threshold to 0.01450000 BTC or more");
+        warning.Should().Contain("could earn routing fees").And.Contain($"Balance Threshold to {Btc(0.0145m)} or more");
     }
 
     [Fact]
@@ -94,7 +97,7 @@ public class SwapOutWarningServiceTests
 
         var warning = await BuildService().ForChannelOpenAsync(NodeId, 500_000);
 
-        warning.Should().Contain("0.01450000 BTC");
+        warning.Should().Contain(Btc(0.0145m));
     }
 
     [Fact]

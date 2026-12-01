@@ -34,6 +34,7 @@ namespace NodeGuard.Tests.E2E;
 /// then in Auto mode (request created, channel opened at the price bob already charges carol).
 /// Two more scenarios cover reserved peers: one with no channel and no evidence opens at the fee set for it,
 /// and one still opens when its share is all the budget has left, while the earning peer is skipped.
+/// A last scenario makes carol a swap provider bob swaps out through, which takes the recommendation away.
 /// Order-agnostic and self-resetting; serial with the other e2e classes via <c>[Collection("E2E")]</c>.
 /// </summary>
 [Trait("Category", "E2E")]
@@ -75,29 +76,16 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
     {
         var scenario = await LoadScenarioAsync();
         var (client, headers, rpc) = (scenario.Client, scenario.Headers, scenario.Rpc);
-        var (alice, bob, carol) = (scenario.Alice, scenario.Bob, scenario.Carol);
+        var (bob, carol) = (scenario.Bob, scenario.Carol);
         var walletId = int.Parse(Env("E2E_HOT_WALLET_ID", "3"));
 
         try
         {
-            await ResetAutoChannelOpenAsync(scenario.BobNodeId, dynamicFees: false);
-            // Before any payment, so this scenario's forwards are the only ones the job can see
-            await ResetRoutingEngineStateAsync();
-
-            var aliceToBobScid = await ResolveAliceToBobAsync(client, headers, rpc, alice, bob.PubKey);
-            _output.WriteLine($"[setup] alice→bob first hop scid {aliceToBobScid}");
-
-            var earnedFeeSats = await EarnOnBobToCarolAsync(alice, bob, carol, aliceToBobScid);
-            await DrainUsableLocalAsync(bob, carol);
-            await SendRefusedPaymentsAsync(alice, bob, carol, aliceToBobScid);
+            var earnedFeeSats = await ArrangeShortEarningRouteAsync(scenario);
 
             var carolChannels = await bob.ChannelsToAsync(carol.PubKey);
             var carolScids = carolChannels.Select(c => c.ChanId).ToHashSet();
             var dearest = await DearestPolicyAsync(bob, carolScids);
-
-            // Earlier scenarios leave unconfirmed change in the hot wallet; the wallet check only counts
-            // confirmed coins
-            await MineAsync(rpc, 6);
 
             // ── Recommendation mode: recorded, nothing opened ────────────────────────────────────
             await EnableAsync(scenario.BobNodeId, walletId, AutoChannelOpenMode.Recommendation);
@@ -332,6 +320,43 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
         }
     }
 
+    /// <summary>
+    /// The e2e NodeGuard lists carol as a 40swap node (FORTYSWAP_NODE_PUBKEYS, set by its entrypoint), which
+    /// only counts for a node that gives 40swap a weight. Carol qualifies and is recommended; bob then
+    /// gives 40swap the smallest weight and the next run expires the recommendation; with the weight back
+    /// at 0 carol is recommended again, so nothing but the weight took it away.
+    /// </summary>
+    [E2EFact, Trait("Speed", "Slow")]
+    public async Task AutoChannelOpen_PeerIsASwapProviderTheNodeSwapsOutThrough_GetsNoRecommendation()
+    {
+        var scenario = await LoadScenarioAsync();
+        var walletId = int.Parse(Env("E2E_HOT_WALLET_ID", "3"));
+
+        try
+        {
+            await ArrangeShortEarningRouteAsync(scenario);
+
+            await EnableAsync(scenario.BobNodeId, walletId, AutoChannelOpenMode.Recommendation);
+            var recommended = await PollRecommendationAsync(scenario.BobNodeId, scenario.Carol.PubKey, r => r.Status == ChannelOpenRecommendationStatus.Open,
+                "AutoChannelOpenJob recommended carol while bob gives 40swap no weight");
+
+            await SetFortySwapWeightAsync(scenario.BobNodeId, 1);
+            var expired = await PollRecommendationAsync(scenario.BobNodeId, scenario.Carol.PubKey, r => r.Status == ChannelOpenRecommendationStatus.Expired,
+                "AutoChannelOpenJob expired carol's recommendation once bob swaps out through 40swap");
+            expired.Id.Should().Be(recommended.Id, "the run that rejects carol writes no new row for her");
+            expired.ChannelOperationRequestId.Should().BeNull("nothing was promoted");
+
+            await SetFortySwapWeightAsync(scenario.BobNodeId, 0);
+            var again = await PollRecommendationAsync(scenario.BobNodeId, scenario.Carol.PubKey, r => r.Status == ChannelOpenRecommendationStatus.Open,
+                "AutoChannelOpenJob recommended carol again with 40swap back at no weight");
+            again.Id.Should().NotBe(expired.Id, "an expired recommendation is history, never reused");
+        }
+        finally
+        {
+            await ResetAutoChannelOpenAsync(scenario.BobNodeId, dynamicFees: scenario.BobDynamicFees);
+        }
+    }
+
     private sealed record Scenario(
         Nodeguard.NodeGuardService.NodeGuardServiceClient Client,
         Grpc.Core.Metadata Headers,
@@ -367,6 +392,32 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
             LndTestClient.FromEnv("bob", bobNode.PubKey),
             LndTestClient.FromEnv("carol", carolNode.PubKey),
             aliceRow.Id, bobRow.Id, carolNodeId, aliceRow.DynamicFeeManagementEnabled, bobRow.DynamicFeeManagementEnabled);
+    }
+
+    /// <summary>
+    /// Leaves bob, with his channel opener off, everything the rule asks for toward carol: a route that
+    /// earned, no outbound left on it and fresh refusals. Returns the fee earned, in sats.
+    /// </summary>
+    private async Task<long> ArrangeShortEarningRouteAsync(Scenario scenario)
+    {
+        var (alice, bob, carol) = (scenario.Alice, scenario.Bob, scenario.Carol);
+
+        await ResetAutoChannelOpenAsync(scenario.BobNodeId, dynamicFees: false);
+        // Before any payment, so this scenario's forwards are the only ones the job can see
+        await ResetRoutingEngineStateAsync();
+
+        var aliceToBobScid = await ResolveAliceToBobAsync(scenario.Client, scenario.Headers, scenario.Rpc, alice, bob.PubKey);
+        _output.WriteLine($"[setup] alice→bob first hop scid {aliceToBobScid}");
+
+        var earnedFeeSats = await EarnOnBobToCarolAsync(alice, bob, carol, aliceToBobScid);
+        await DrainUsableLocalAsync(bob, carol);
+        await SendRefusedPaymentsAsync(alice, bob, carol, aliceToBobScid);
+
+        // Earlier scenarios leave unconfirmed change in the hot wallet; the wallet check only counts
+        // confirmed coins
+        await MineAsync(scenario.Rpc, 6);
+
+        return earnedFeeSats;
     }
 
     /// <summary>
@@ -585,8 +636,11 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
             async () =>
             {
                 await using var db = CreateDbContext();
+                // The latest: every earlier row to the peer is history
                 var row = await db.ChannelOpenRecommendations.AsNoTracking()
-                    .FirstOrDefaultAsync(r => r.NodeId == nodeId && r.PeerPubKey == peerPubKey);
+                    .Where(r => r.NodeId == nodeId && r.PeerPubKey == peerPubKey)
+                    .OrderByDescending(r => r.Id)
+                    .FirstOrDefaultAsync();
                 if (row != null)
                     _output.WriteLine($"[recommendation] #{row.Id} status={row.Status} earned={row.EarnedFeeSats} refusals={row.Refusals} usable={row.UsableLocalSats}/{row.PeerCapacitySats} request={row.ChannelOperationRequestId}");
                 return row;
@@ -596,6 +650,12 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
             what: what);
 
         return recommendation!;
+    }
+
+    private static async Task SetFortySwapWeightAsync(int nodeId, int weight)
+    {
+        await using var db = CreateDbContext();
+        await db.Nodes.Where(n => n.Id == nodeId).ExecuteUpdateAsync(s => s.SetProperty(n => n.FortySwapWeight, weight));
     }
 
     /// <summary>
@@ -611,6 +671,8 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
             .ExecuteUpdateAsync(s => s
                 .SetProperty(n => n.AutoChannelOpenEnabled, false)
                 .SetProperty(n => n.AutoChannelOpenMode, AutoChannelOpenMode.Recommendation)
+                // Carol is listed as a 40swap node: any weight would keep her from being recommended
+                .SetProperty(n => n.FortySwapWeight, 0)
                 .SetProperty(n => n.DynamicFeeManagementEnabled, dynamicFees));
         await db.ChannelOpenRecommendations.Where(r => r.NodeId == nodeId).ExecuteDeleteAsync();
         await db.ReservedChannelOpenPeers.Where(r => r.NodeId == nodeId).ExecuteDeleteAsync();
