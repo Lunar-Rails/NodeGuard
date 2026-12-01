@@ -90,7 +90,7 @@ A node without a funding wallet, channel size or budget is skipped, and the job 
 ## Known limitations
 
 - **Refusals are raw HTLCs.** A sender retrying the same payment counts once per attempt, so a single persistent sender can reach the refusal minimum alone.
-- **Evidence is only recorded while NodeGuard is running.** LND's HTLC event stream has no replay: forwards and refusals that happen while NodeGuard is down or restarting are never seen.
+- **Evidence can be incomplete across downtime.** LND's HTLC event stream is best-effort: events are not persisted and delivery is not guaranteed. Some events may be replayed after restart, but forwards and refusals missed while NodeGuard is down cannot reliably be recovered.
 - **Earned fees are gross.** The rule doesn't weigh them against the on-chain cost of opening and closing the channel, or the cost of the capital locked in it.
 - **One size for every peer.** The channel doesn't grow with demand. A peer that needs more gets another recommendation once the cooldown has passed and it is short again.
 - **The budget is checked per recommendation.** In Recommendation mode several open recommendations may together exceed the remaining budget, and promoting from the panel doesn't check the budget again. The next run sees what was committed.
