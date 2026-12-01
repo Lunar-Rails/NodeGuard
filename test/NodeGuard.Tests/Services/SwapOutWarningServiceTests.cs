@@ -76,6 +76,17 @@ public class SwapOutWarningServiceTests
     }
 
     [Fact]
+    public async Task AWarning_SaysTheThresholdThatWouldKeepTheOutboundEarning()
+    {
+        // 950k + 500k = 1.45M: a threshold from there up swaps nothing
+        ArrangeNode(SwappingNode(), localSats: 950_000);
+
+        var warning = await BuildService().ForChannelOpenAsync(NodeId, 500_000);
+
+        warning.Should().Contain("could earn routing fees").And.Contain("Balance Threshold to 0.01450000 BTC or more");
+    }
+
+    [Fact]
     public async Task ChannelsStillOpening_CountTowardsTheBalance()
     {
         // 500k + 450k still opening + 500k = 1.45M

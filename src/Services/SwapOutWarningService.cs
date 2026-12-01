@@ -66,7 +66,8 @@ public class SwapOutWarningService : ISwapOutWarningService
         var thresholdBtc = new Money(node.MinimumBalanceThresholdSats).ToUnit(MoneyUnit.BTC);
         var swappedBtc = new Money(swappedSats).ToUnit(MoneyUnit.BTC);
         return $"Opening this channel takes {node.Name}'s local balance to {balanceAfterBtc:f8} BTC, above its {thresholdBtc:f8} BTC swap-out threshold. " +
-               $"Automatic liquidity management would swap out up to {swappedBtc:f8} BTC of this channel's outbound liquidity: you would pay swap fees and lose that outbound. Open it anyway?";
+               $"Automatic liquidity management would swap out up to {swappedBtc:f8} BTC of this channel's outbound liquidity: you would pay swap fees and lose that outbound. " +
+               $"That outbound could earn routing fees instead: raising {node.Name}'s Balance Threshold to {balanceAfterBtc:f8} BTC or more keeps it in the channel. Open it anyway?";
     }
 
     public async Task<long?> LocalBalanceSatsAsync(Node node)
