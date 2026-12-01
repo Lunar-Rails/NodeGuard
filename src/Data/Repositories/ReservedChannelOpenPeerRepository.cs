@@ -52,6 +52,16 @@ public class ReservedChannelOpenPeerRepository : IReservedChannelOpenPeerReposit
 
         try
         {
+            // The node row lock makes concurrent replacements take turns: two that both read an empty
+            // list would both insert, and their shares could add up past 100%.
+            await using var transaction = context.Database.IsRelational()
+                ? await context.Database.BeginTransactionAsync()
+                : null;
+            if (transaction != null)
+            {
+                await context.Database.ExecuteSqlAsync($"SELECT 1 FROM \"Nodes\" WHERE \"Id\" = {nodeId} FOR UPDATE");
+            }
+
             var existing = await context.ReservedChannelOpenPeers
                 .Where(x => x.NodeId == nodeId)
                 .ToListAsync();
@@ -70,9 +80,12 @@ public class ReservedChannelOpenPeerRepository : IReservedChannelOpenPeerReposit
                 await context.ReservedChannelOpenPeers.AddAsync(row);
             }
 
-            // One SaveChanges is one transaction, and EF orders a deleted row before the insert that
-            // reuses its unique key.
+            // EF orders a deleted row before the insert that reuses its unique key.
             await context.SaveChangesAsync();
+            if (transaction != null)
+            {
+                await transaction.CommitAsync();
+            }
 
             return (true, null);
         }
