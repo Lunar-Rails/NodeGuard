@@ -48,9 +48,10 @@ public class ChannelOpenInitiatorServiceTests
         LocalOutboundPolicy? policy = null,
         bool noPolicy = false,
         bool onCooldown = false,
-        bool reserved = false)
+        bool reserved = false,
+        SwapProvider? swapProvider = null)
         => new(pubKey, earnedFeeSats, 4_000_000, refusals, usableLocalSats, capacitySats,
-            noPolicy ? null : policy ?? new LocalOutboundPolicy(1_200, 1_000), onCooldown, reserved);
+            noPolicy ? null : policy ?? new LocalOutboundPolicy(1_200, 1_000), onCooldown, reserved, swapProvider);
 
     /// <summary>A reserved peer with none of the earning evidence, short of outbound.</summary>
     private static PeerSnapshot ReservedPeer(
@@ -104,6 +105,19 @@ public class ChannelOpenInitiatorServiceTests
     [Fact]
     public void Evaluate_OnCooldown_IsRejected()
         => Evaluate(Peer(onCooldown: true)).Plans.Should().BeEmpty();
+
+    [Fact]
+    public void Evaluate_SwapProviderTheNodeSwapsOutThrough_IsRejected()
+    {
+        var result = Evaluate(Peer(swapProvider: SwapProvider.Loop));
+
+        result.Plans.Should().BeEmpty();
+        result.Rejected.Should().ContainSingle().Which.Reason.Should().Contain("swap provider");
+    }
+
+    [Fact]
+    public void Evaluate_ReservedSwapProviderTheNodeSwapsOutThrough_IsRejected()
+        => Evaluate(ReservedPeer() with { SwapProvider = SwapProvider.Spark }).Plans.Should().BeEmpty();
 
     [Fact]
     public void Evaluate_NoOutboundPolicy_IsRejected()

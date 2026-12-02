@@ -902,10 +902,11 @@
                         <Field>
                             <FieldLabel>Reserved Peers</FieldLabel>
                             <FieldHelp>
-                                Registered nodes with their own share of the budget, such as a swap service. They skip the earning evidence: a reserved peer gets a channel
+                                Registered nodes with their own share of the budget. They skip the earning evidence: a reserved peer gets a channel
                                 whenever its usable outbound is below @Constants.AUTO_CHANNEL_OPEN_LOW_OUTBOUND_PCT%, or we have no channel with it yet.
                                 Other peers can't spend a reserved share. A reserved peer spends its own share first, then the rest of the budget.
                                 The fee rate and base fee are what its channel opens at when we have no channel with it to copy a fee from.
+                                A swap provider this node swaps out through gets no channel, reserved or not.
                             </FieldHelp>
                             @foreach (var peer in _reservedPeers)
                             {

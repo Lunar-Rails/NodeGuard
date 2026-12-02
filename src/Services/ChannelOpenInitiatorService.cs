@@ -26,6 +26,7 @@ namespace NodeGuard.Services;
 /// Everything the planner knows about one peer, aggregated over all our open channels to it. LND
 /// forwards non-strictly and reports whichever channel it tried last, so the peer is the identity.
 /// A reserved peer we have no channel with has a zero capacity and the policy set on its reservation.
+/// <paramref name="SwapProvider"/> is set when the peer is a node of a provider we swap out through.
 /// </summary>
 public record PeerSnapshot(
     string PeerPubKey,
@@ -36,7 +37,8 @@ public record PeerSnapshot(
     long CapacitySats,
     LocalOutboundPolicy? OutboundPolicy,
     bool OnCooldown,
-    bool IsReserved = false);
+    bool IsReserved = false,
+    SwapProvider? SwapProvider = null);
 
 public record ChannelOpenInitiatorTunables(
     long MinEarnedFeeSats,
@@ -70,6 +72,7 @@ public record ChannelOpenClassification(
 /// Channel-open planner. Pure, no I/O. A peer gets a fixed-size channel when the route to it has
 /// earned us fees, it refused forwards recently for lack of outbound, and it is still short now.
 /// A reserved peer skips the evidence: being short now, or having no channel at all, is enough.
+/// A swap provider the node swaps out through never gets one.
 /// </summary>
 public static class ChannelOpenInitiatorService
 {
@@ -120,6 +123,12 @@ public static class ChannelOpenInitiatorService
 
     private static string? Reject(PeerSnapshot peer, ChannelOpenInitiatorTunables t)
     {
+        // Reserved or not: the swap-outs we pay through it would drain the new channel.
+        if (peer.SwapProvider != null)
+        {
+            return $"it is a {peer.SwapProvider} node, a swap provider the node swaps out through";
+        }
+
         if (peer.OnCooldown)
         {
             return "on cooldown after a recent promotion or dismissal";

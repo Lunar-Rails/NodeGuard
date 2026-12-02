@@ -255,6 +255,7 @@ public class AutoChannelOpenJob : IJob
         var policyByChanId = policyTask.Result;
         var lastDecisionByPeer = lastDecisionTask.Result;
         var cooldownCutoff = now.AddHours(-Constants.AUTO_CHANNEL_OPEN_PEER_COOLDOWN_HOURS);
+        var swapProviderByPeer = SwapProviderLimits.NodesSwappedThrough(node);
 
         // Fees and refusals on channels that have since closed are dropped with them: only the peer's
         // current channels map back to a pubkey.
@@ -287,7 +288,8 @@ public class AutoChannelOpenJob : IJob
                     .Where(p => p != null)
                     .MaxBy(p => p!.FeeRatePpm) ?? reserved.GetValueOrDefault(x.Peer),
                 OnCooldown: lastDecisionByPeer.TryGetValue(x.Peer, out var last) && last > cooldownCutoff,
-                IsReserved: reserved.ContainsKey(x.Peer)))
+                IsReserved: reserved.ContainsKey(x.Peer),
+                SwapProvider: swapProviderByPeer.TryGetValue(x.Peer, out var provider) ? provider : null))
             .ToList();
     }
 

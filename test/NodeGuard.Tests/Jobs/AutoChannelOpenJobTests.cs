@@ -564,6 +564,69 @@ public class AutoChannelOpenJobTests
         _swapOutWarningService.Verify(x => x.LocalBalanceSatsAsync(It.IsAny<Node>()), Times.Never);
     }
 
+    // ── Swap providers ─────────────────────────────────────────────────────────────────
+
+    /// <summary>Process-wide statics, like the switches in <see cref="Run"/>: set and restored around the run.</summary>
+    private async Task RunWithSwapProviderNodes(string[]? loop = null, string[]? fortySwap = null)
+    {
+        var (previousLoop, previousFortySwap) = (Constants.LOOP_NODE_PUBKEYS, Constants.FORTYSWAP_NODE_PUBKEYS);
+        Constants.LOOP_NODE_PUBKEYS = new HashSet<string>(loop ?? []);
+        Constants.FORTYSWAP_NODE_PUBKEYS = new HashSet<string>(fortySwap ?? []);
+        try
+        {
+            await Run();
+        }
+        finally
+        {
+            (Constants.LOOP_NODE_PUBKEYS, Constants.FORTYSWAP_NODE_PUBKEYS) = (previousLoop, previousFortySwap);
+        }
+    }
+
+    [Fact]
+    public async Task Execute_PeerIsAProviderTheNodeSwapsOutThrough_IsNotRecommended()
+    {
+        // The node's weights are the defaults: every swap goes through Loop.
+        ArrangeQualifyingPeer(secondPeer: true);
+
+        await RunWithSwapProviderNodes(loop: [Peer]);
+
+        VerifyRecorded(Times.Once());
+        _recommendationRepository.Verify(x => x.Upsert(It.Is<ChannelOpenRecommendation>(r => r.PeerPubKey == SecondPeer)), Times.Once);
+    }
+
+    [Fact]
+    public async Task Execute_PeerIsAProviderTheNodeDoesNotSwapOutThrough_IsRecommended()
+    {
+        ArrangeQualifyingPeer();
+
+        await RunWithSwapProviderNodes(fortySwap: [Peer]);
+
+        _recommendationRepository.Verify(x => x.Upsert(It.Is<ChannelOpenRecommendation>(r => r.PeerPubKey == Peer)), Times.Once);
+    }
+
+    [Fact]
+    public async Task Execute_PeerIsAProviderWithAnyWeight_IsNotRecommended()
+    {
+        var node = ArrangeQualifyingPeer();
+        node.LoopSwapWeight = 99;
+        node.FortySwapWeight = 1;
+
+        await RunWithSwapProviderNodes(fortySwap: [Peer]);
+
+        VerifyRecorded(Times.Never());
+    }
+
+    [Fact]
+    public async Task Execute_ReservedPeerIsAProviderTheNodeSwapsOutThrough_IsNotRecommended()
+    {
+        ArrangeQualifyingPeer(reservedPct: 20);
+
+        await RunWithSwapProviderNodes(loop: [ReservedPeer]);
+
+        VerifyRecorded(Times.Once());
+        _recommendationRepository.Verify(x => x.Upsert(It.Is<ChannelOpenRecommendation>(r => r.PeerPubKey == Peer)), Times.Once);
+    }
+
     // ── Reserved peers ─────────────────────────────────────────────────────────────────
 
     [Fact]

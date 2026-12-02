@@ -433,6 +433,21 @@ public class Constants
     // In dev this is 1 minute.
     public static int AUTO_CHANNEL_OPEN_JOB_INTERVAL_MINUTES = 30;
 
+    // Lightning pubkeys of each swap provider's nodes, comma-separated in the environment. A node gets no
+    // channel open recommendation to a provider it swaps out through.
+    public static IReadOnlySet<string> LOOP_NODE_PUBKEYS = new HashSet<string>()
+    {
+        "021c97a90a411ff2b10dc2a8e32de2f29d2fa49d41bfbb52bd416e460db0747d0d",   
+    };
+
+    public static IReadOnlySet<string> FORTYSWAP_NODE_PUBKEYS = new HashSet<string>();
+
+    public static IReadOnlySet<string> SPARK_NODE_PUBKEYS = new HashSet<string>()
+    {
+        "039174f846626c6053ba80f5443d0db33da384f1dde135bf7080ba1eec465019c3",
+        "02a98e8c590a1b5602049d6b21d8f4c8861970aa310762f42eae1b2be88372e924",
+    };
+
     #endregion Auto Channel Open
 
 
@@ -449,6 +464,11 @@ public class Constants
         }
         return envVariable;
     }
+
+    // Null when the variable is unset, so the default stays.
+    private static IReadOnlySet<string>? ParsePubKeys(string? commaSeparated) =>
+        commaSeparated?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     static Constants()
     {
@@ -814,6 +834,10 @@ public class Constants
         var acoInterval = Environment.GetEnvironmentVariable("AUTO_CHANNEL_OPEN_JOB_INTERVAL_MINUTES");
         if (acoInterval != null) AUTO_CHANNEL_OPEN_JOB_INTERVAL_MINUTES = int.Parse(acoInterval);
         if (IS_DEV_ENVIRONMENT) AUTO_CHANNEL_OPEN_JOB_INTERVAL_MINUTES = 1;
+
+        LOOP_NODE_PUBKEYS = ParsePubKeys(Environment.GetEnvironmentVariable("LOOP_NODE_PUBKEYS")) ?? LOOP_NODE_PUBKEYS;
+        FORTYSWAP_NODE_PUBKEYS = ParsePubKeys(Environment.GetEnvironmentVariable("FORTYSWAP_NODE_PUBKEYS")) ?? FORTYSWAP_NODE_PUBKEYS;
+        SPARK_NODE_PUBKEYS = ParsePubKeys(Environment.GetEnvironmentVariable("SPARK_NODE_PUBKEYS")) ?? SPARK_NODE_PUBKEYS;
     }
 
 }
