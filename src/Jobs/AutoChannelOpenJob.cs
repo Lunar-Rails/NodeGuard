@@ -125,15 +125,25 @@ public class AutoChannelOpenJob : IJob
     {
         var now = DateTimeOffset.UtcNow;
 
-        // Every run starts clean: the upsert below re-opens whatever still qualifies, so the panel is
-        // always this run's output and nothing lingers from an earlier one.
-        var expired = await _recommendationRepository.ExpireOpen(node.Id);
-        if (expired > 0)
+        try
         {
-            _logger.LogInformation("Node {NodeName}: expired {Count} open recommendation(s) ahead of this run",
-                node.Name, expired);
+            await RecommendAndPromote(node, feeRate, now);
         }
+        finally
+        {
+            // Whatever this run did not refresh no longer qualifies, so the panel is always this run's
+            // output. Expired rather than reused: a row that was once shown stays as history.
+            var expired = await _recommendationRepository.ExpireOpen(node.Id, now);
+            if (expired > 0)
+            {
+                _logger.LogInformation("Node {NodeName}: expired {Count} open recommendation(s) this run did not reproduce",
+                    node.Name, expired);
+            }
+        }
+    }
 
+    private async Task RecommendAndPromote(Node node, decimal feeRate, DateTimeOffset now)
+    {
         // Ahead of the cooldown this run derives: a promotion whose channel never opened committed
         // nothing to the peer, so leaving it Promoted would suppress the peer for a channel it never got.
         var unrealized = await _recommendationRepository.FailUnrealizedPromotions(node.Id);
@@ -348,7 +358,7 @@ public class AutoChannelOpenJob : IJob
         // claiming a creation that did not happen would repeat every run until the open resolves.
         if (recommendation.Status != ChannelOpenRecommendationStatus.Open)
         {
-            _logger.LogDebug("Node {NodeName}: skipping {Peer}, a channel open to it is still in progress",
+            _logger.LogDebug("Node {NodeName}: skipping {Peer}, it was just decided or a channel open to it is still in progress",
                 node.Name, plan.PeerPubKey);
 
             return false;

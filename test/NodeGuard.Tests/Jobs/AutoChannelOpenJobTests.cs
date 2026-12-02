@@ -33,7 +33,7 @@ namespace NodeGuard.Jobs;
 
 /// <summary>
 /// Covers the orchestration the pure planner cannot: the kill switches, how per-channel inputs roll up
-/// to a peer, the expire-then-reopen lifecycle, and which of record / audit / promote runs per mode.
+/// to a peer, the record-then-expire lifecycle, and which of record / audit / promote runs per mode.
 /// </summary>
 [Collection("RoutingEngine")]
 public class AutoChannelOpenJobTests
@@ -133,7 +133,7 @@ public class AutoChannelOpenJobTests
 
         _nodeRepository.Setup(x => x.GetAllWithAutoChannelOpenEnabled()).ReturnsAsync(new List<Node> { node });
         _nbXplorerService.Setup(x => x.GetFeesByType(MempoolRecommendedFeesType.HourFee, default)).ReturnsAsync(10m);
-        _recommendationRepository.Setup(x => x.ExpireOpen(NodeId)).ReturnsAsync(0);
+        _recommendationRepository.Setup(x => x.ExpireOpen(NodeId, It.IsAny<DateTimeOffset>())).ReturnsAsync(0);
         _recommendationRepository.Setup(x => x.FailUnrealizedPromotions(NodeId)).ReturnsAsync(0);
         _recommendationRepository.Setup(x => x.GetLastDecisionByPeer(NodeId))
             .ReturnsAsync(new Dictionary<string, DateTimeOffset>());
@@ -313,18 +313,34 @@ public class AutoChannelOpenJobTests
         VerifyRecorded(Times.Never());
     }
 
-    // ── The expire-first lifecycle ─────────────────────────────────────────────────────
+    // ── The record-then-expire lifecycle ───────────────────────────────────────────────
 
     [Fact]
-    public async Task Execute_PeerClearsEveryGate_ExpiresFirstThenRecords()
+    public async Task Execute_PeerClearsEveryGate_RecordsThenExpiresWhatTheRunDidNotReproduce()
     {
         ArrangeQualifyingPeer();
+        var startedAt = DateTimeOffset.UtcNow;
+        var recorded = false;
+        var expiredAfterRecording = false;
+        DateTimeOffset? notSeenSince = null;
+        _recommendationRepository.Setup(x => x.Upsert(It.IsAny<ChannelOpenRecommendation>()))
+            .ReturnsAsync((ChannelOpenRecommendation r) => (r, (string?)null))
+            .Callback(() => recorded = true);
+        _recommendationRepository.Setup(x => x.ExpireOpen(NodeId, It.IsAny<DateTimeOffset>()))
+            .ReturnsAsync(0)
+            .Callback((int _, DateTimeOffset since) =>
+            {
+                expiredAfterRecording = recorded;
+                notSeenSince = since;
+            });
 
         await Run();
 
-        // Expiry runs before anything is planned, so the panel is always this run's output.
-        _recommendationRepository.Verify(x => x.ExpireOpen(NodeId), Times.Once);
-        VerifyRecorded(Times.Once());
+        // Expiring first would turn a still-qualifying row into history on every run.
+        expiredAfterRecording.Should().BeTrue();
+
+        // The cut-off is the run's start: this run's rows carry later evidence and survive it.
+        notSeenSince.Should().BeOnOrAfter(startedAt).And.BeOnOrBefore(DateTimeOffset.UtcNow);
     }
 
     [Fact]
@@ -364,7 +380,7 @@ public class AutoChannelOpenJobTests
 
         await Run();
 
-        _recommendationRepository.Verify(x => x.ExpireOpen(NodeId), Times.Once);
+        _recommendationRepository.Verify(x => x.ExpireOpen(NodeId, It.IsAny<DateTimeOffset>()), Times.Once);
         VerifyRecorded(Times.Never());
     }
 

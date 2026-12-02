@@ -3,6 +3,7 @@
 @using System.Security.Claims
 @using Blazorise
 @using Blazorise.Components
+@using Humanizer
 @using NodeGuard.Data.Models
 @using NodeGuard.Helpers
 @attribute [Authorize(Roles = "Superadmin,NodeManager,FinanceManager")]
@@ -300,6 +301,84 @@
                         </table>
                     </div>
                 }
+
+                @if (_recommendationHistoryTotal > 0)
+                {
+                    <div class="panel-title" style="margin-top:18px">
+                        <h2>Past recommendations</h2>
+                        <span class="hint">@_recommendationHistoryTotal no longer open, latest first</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="peers-tbl">
+                            <thead>
+                                <tr>
+                                    <th>Closed</th>
+                                    <th>Peer</th>
+                                    <th>Outcome</th>
+                                    <th class="r">Earned (@(Constants.AUTO_CHANNEL_OPEN_LOOKBACK_DAYS)d)</th>
+                                    <th class="r">Refusals (@(Constants.AUTO_CHANNEL_OPEN_SHORTAGE_HOURS)h)</th>
+                                    <th class="r">Outbound then</th>
+                                    <th class="r">Capacity (sats)</th>
+                                    <th class="r">Request</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var rec in _recommendationHistory)
+                                {
+                                    <tr>
+                                        <td><span title="@rec.UpdateDatetime.ToString("u")">@rec.UpdateDatetime.Humanize()</span></td>
+                                        <td>
+                                            <div class="peer-name">
+                                                <b>@RecommendationPeerName(rec)</b>
+                                                @if (rec.IsReservedPeer)
+                                                {
+                                                    <span class="cat-badge cat-source" title="Qualified as a reserved peer, on outbound alone">reserved</span>
+                                                }
+                                                <span class="pk mono">@StringHelper.TruncateTail(rec.PeerPubKey, 14)</span>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <span class="cat-badge @RecommendationOutcomeClass(rec)">@RecommendationOutcome(rec)</span>
+                                            @if (!string.IsNullOrWhiteSpace(rec.DismissReason))
+                                            {
+                                                <span class="pk">@rec.DismissReason</span>
+                                            }
+                                        </td>
+                                        <td class="r">@Sats(rec.EarnedFeeSats) sats <span class="pk">(@Sats(rec.SettledOutSats) routed)</span></td>
+                                        <td class="r">@rec.Refusals</td>
+                                        <td class="r">@Sats(rec.UsableLocalSats) <span class="pk">/ @Sats(rec.PeerCapacitySats)</span></td>
+                                        @* An operator may have changed the size when promoting. *@
+                                        <td class="r">@Sats(rec.ChannelOperationRequest?.SatsAmount ?? rec.SuggestedCapacitySats)</td>
+                                        <td class="r">
+                                            @if (rec.ChannelOperationRequestId is { } requestId)
+                                            {
+                                                <a href="/channel-requests" title="@rec.ChannelOperationRequest?.Status.Humanize()">#@requestId</a>
+                                            }
+                                            else
+                                            {
+                                                <span class="pk">—</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (RecommendationHistoryPages > 1)
+                    {
+                        <div class="dim-actions" style="justify-content:center;align-items:center;margin-top:10px">
+                            <button class="mini" disabled="@(_recommendationHistoryPage == 0)"
+                                    @onclick="@(() => GoToRecommendationHistoryPage(_recommendationHistoryPage - 1))">
+                                Previous
+                            </button>
+                            <span class="pk">Page @(_recommendationHistoryPage + 1) of @RecommendationHistoryPages</span>
+                            <button class="mini" disabled="@(_recommendationHistoryPage >= RecommendationHistoryPages - 1)"
+                                    @onclick="@(() => GoToRecommendationHistoryPage(_recommendationHistoryPage + 1))">
+                                Next
+                            </button>
+                        </div>
+                    }
+                }
             </div>
 
             <!-- SEARCH -->
@@ -550,6 +629,11 @@
     private int? _rebalanceInFlight;
 
     private List<ChannelOpenRecommendation> _recommendations = new();
+    private List<ChannelOpenRecommendation> _recommendationHistory = new();
+    private const int RecommendationHistoryPageRows = 20;
+    private int _recommendationHistoryPage;
+    private int _recommendationHistoryTotal;
+    private int RecommendationHistoryPages => (_recommendationHistoryTotal + RecommendationHistoryPageRows - 1) / RecommendationHistoryPageRows;
     private Dictionary<string, string> _recommendationPeerNames = new();
     private ConfirmationModal _hotWalletPromotionConfirmationModal = null!;
     private ConfirmationModal _swapOutPromotionConfirmationModal = null!;
@@ -717,6 +801,7 @@
         _selectedNode = _managedNodes.FirstOrDefault(n => n.Id == _selectedNodeId);
         _expanded.Clear();
         _search = string.Empty;
+        _recommendationHistoryPage = 0;
         // Drop the previous node's recommendations before the first await so they can't be acted on.
         ClearChannelOpenStats();
         await LoadRoutingStatesAsync();
@@ -839,17 +924,22 @@
 
             // Independent reads, each on its own DbContext from the factory — one round-trip instead of two.
             var recommendations = ChannelOpenRecommendationRepository.GetOpenByNode(nodeId);
+            var history = ChannelOpenRecommendationRepository.GetHistoryByNode(
+                nodeId, _recommendationHistoryPage * RecommendationHistoryPageRows, RecommendationHistoryPageRows);
             var committedByPeer = ChannelOperationRequestRepository.GetOpenSatsCommittedByPeerSince(nodeId, periodStart);
             var reservedPeers = ReservedChannelOpenPeerRepository.GetByNode(nodeId);
-            await Task.WhenAll(recommendations, committedByPeer, reservedPeers);
+            await Task.WhenAll(recommendations, history, committedByPeer, reservedPeers);
 
             // A recommended peer may have no channel NodeGuard tracks, so names come from the Nodes table.
-            var peerNames = await NodeRepository.GetNamesByPubKeys(recommendations.Result.Select(r => r.PeerPubKey).ToList());
+            var peerNames = await NodeRepository.GetNamesByPubKeys(
+                recommendations.Result.Concat(history.Result.Rows).Select(r => r.PeerPubKey).Distinct().ToList());
 
             // The selection changed while loading: these results belong to another node.
             if (_selectedNode?.Id != nodeId) return;
 
             _recommendations = recommendations.Result;
+            _recommendationHistory = history.Result.Rows;
+            _recommendationHistoryTotal = history.Result.Total;
             _recommendationPeerNames = peerNames;
             _channelOpenCommittedByPeer = committedByPeer.Result;
             _channelOpenCommittedSats = committedByPeer.Result.Values.Sum();
@@ -864,6 +954,8 @@
     private void ClearChannelOpenStats()
     {
         _recommendations = new List<ChannelOpenRecommendation>();
+        _recommendationHistory = new List<ChannelOpenRecommendation>();
+        _recommendationHistoryTotal = 0;
         _recommendationPeerNames = new Dictionary<string, string>();
         _editedCapacities.Clear();
         _channelOpenCommittedSats = null;
@@ -884,6 +976,56 @@
         => _recommendationPeerNames.TryGetValue(rec.PeerPubKey, out var name) && !string.IsNullOrWhiteSpace(name)
             ? name
             : StringHelper.TruncateTail(rec.PeerPubKey, 12);
+
+    // Reloads the history alone, so capacities being edited in the open table are left as they are.
+    private async Task GoToRecommendationHistoryPage(int page)
+    {
+        if (_selectedNode is null) return;
+        var nodeId = _selectedNode.Id;
+        try
+        {
+            var (rows, total) = await ChannelOpenRecommendationRepository.GetHistoryByNode(
+                nodeId, page * RecommendationHistoryPageRows, RecommendationHistoryPageRows);
+            var peerNames = await NodeRepository.GetNamesByPubKeys(rows.Select(r => r.PeerPubKey).Distinct().ToList());
+            if (_selectedNode?.Id != nodeId) return;
+
+            _recommendationHistoryPage = page;
+            _recommendationHistory = rows;
+            _recommendationHistoryTotal = total;
+            foreach (var (pubKey, name) in peerNames) _recommendationPeerNames[pubKey] = name;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not load channel open recommendation history for node {NodeId}", nodeId);
+            ToastService.ShowError("Could not load the past recommendations.");
+        }
+    }
+
+    // A promotion is only an intent: what became of it is on its request.
+    private static string RecommendationOutcome(ChannelOpenRecommendation rec) => rec.Status switch
+    {
+        ChannelOpenRecommendationStatus.Dismissed => "dismissed",
+        ChannelOpenRecommendationStatus.Failed => "failed",
+        ChannelOpenRecommendationStatus.Expired => "expired",
+        _ => rec.ChannelOperationRequest switch
+        {
+            { Status: ChannelOperationRequestStatus.OnChainConfirmed } => "opened",
+            // What the job will make of the row on its next run, which never comes for a node it skips.
+            { Status: ChannelOperationRequestStatus.Rejected } => "dismissed",
+            { Status: ChannelOperationRequestStatus.Failed or ChannelOperationRequestStatus.Cancelled } => "failed",
+            { IsFinalized: false } => "in progress",
+            _ => "promoted"
+        }
+    };
+
+    private static string RecommendationOutcomeClass(ChannelOpenRecommendation rec) => RecommendationOutcome(rec) switch
+    {
+        "opened" => "df-all",
+        "failed" => "cat-sink",
+        "dismissed" => "cat-uncat",
+        "expired" => "cat-idle",
+        _ => "cat-source"
+    };
 
     private static string ReservedPeerName(ReservedChannelOpenPeer reserved)
         => string.IsNullOrWhiteSpace(reserved.PeerNode?.Name)

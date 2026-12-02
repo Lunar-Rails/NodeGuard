@@ -562,8 +562,11 @@ namespace NodeGuard.Migrations
 
                     b.HasIndex("ChannelOperationRequestId");
 
-                    b.HasIndex("NodeId", "PeerPubKey")
-                        .IsUnique();
+                    b.HasIndex("NodeId", "PeerPubKey");
+
+                    b.HasIndex(new[] { "NodeId", "PeerPubKey" }, "IX_ChannelOpenRecommendations_Open")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 0");
 
                     b.ToTable("ChannelOpenRecommendations");
                 });

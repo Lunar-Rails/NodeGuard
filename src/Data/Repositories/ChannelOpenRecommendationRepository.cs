@@ -56,49 +56,94 @@ public class ChannelOpenRecommendationRepository : IChannelOpenRecommendationRep
             .ToListAsync();
     }
 
+    public async Task<(List<ChannelOpenRecommendation> Rows, int Total)> GetHistoryByNode(int nodeId, int skip, int take)
+    {
+        await using var context = await _dbContextFactory.CreateDbContextAsync();
+
+        var history = context.ChannelOpenRecommendations
+            .Where(x => x.NodeId == nodeId && x.Status != ChannelOpenRecommendationStatus.Open);
+
+        var total = await history.CountAsync();
+
+        // Id breaks ties, so rows closed in the same instant keep one order from page to page.
+        var rows = await history
+            .Include(x => x.ChannelOperationRequest)
+            .OrderByDescending(x => x.UpdateDatetime)
+            .ThenByDescending(x => x.Id)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+
+        return (rows, total);
+    }
+
     public async Task<(ChannelOpenRecommendation? Persisted, string? Error)> Upsert(ChannelOpenRecommendation recommendation)
     {
         await using var context = await _dbContextFactory.CreateDbContextAsync();
 
         try
         {
-            var existing = await context.ChannelOpenRecommendations
+            // A row is only added once the peer's previous one stopped being open, so the latest is the live one.
+            var latest = await context.ChannelOpenRecommendations
                 .Include(x => x.ChannelOperationRequest)
-                .FirstOrDefaultAsync(x => x.NodeId == recommendation.NodeId
-                                          && x.PeerPubKey == recommendation.PeerPubKey);
+                .Where(x => x.NodeId == recommendation.NodeId
+                            && x.PeerPubKey == recommendation.PeerPubKey)
+                .OrderByDescending(x => x.Id)
+                .FirstOrDefaultAsync();
 
-            if (existing == null)
+            if (latest is { Status: ChannelOpenRecommendationStatus.Open })
             {
-                // Insert via FK only — never let the Node nav try to insert/attach a Node.
-                recommendation.Node = null;
-                recommendation.SetCreationDatetime();
-                recommendation.SetUpdateDatetime();
-                await context.ChannelOpenRecommendations.AddAsync(recommendation);
-                await context.SaveChangesAsync();
+                // Locked and read again: an operator may have decided the row since the read above, and
+                // a decided row is history that keeps the evidence it was decided on.
+                await using var transaction = context.Database.IsRelational()
+                    ? await context.Database.BeginTransactionAsync()
+                    : null;
+                if (transaction != null)
+                {
+                    await context.Database.ExecuteSqlAsync(
+                        $"SELECT 1 FROM \"ChannelOpenRecommendations\" WHERE \"Id\" = {latest.Id} FOR UPDATE");
+                    await context.Entry(latest).ReloadAsync();
+                }
 
-                return (recommendation, null);
+                if (latest.Status == ChannelOpenRecommendationStatus.Open)
+                {
+                    CopyEvidence(from: recommendation, to: latest);
+                    latest.SetUpdateDatetime();
+                    await context.SaveChangesAsync();
+                }
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync();
+                }
+
+                return (latest, null);
             }
 
-            // A plan only reaches this point for a peer already past its cooldown, so the one reason
-            // left to hold a row back is a promotion whose channel open has not resolved yet.
-            if (existing.Status == ChannelOpenRecommendationStatus.Promoted
-                && existing.ChannelOperationRequest is { IsFinalized: false })
+            // A promotion whose channel open has not resolved yet holds the row back.
+            if (latest is { Status: ChannelOpenRecommendationStatus.Promoted, ChannelOperationRequest.IsFinalized: false })
             {
-                return (existing, null);
+                return (latest, null);
             }
 
-            CopyEvidence(from: recommendation, to: existing);
-            existing.Status = ChannelOpenRecommendationStatus.Open;
+            // The plan was made on cooldowns read at the start of the run: a decision taken since then
+            // is only visible here, and it holds the row back too.
+            var cooldownCutoff = DateTimeOffset.UtcNow.AddHours(-Constants.AUTO_CHANNEL_OPEN_PEER_COOLDOWN_HOURS);
+            if (latest is { Status: ChannelOpenRecommendationStatus.Promoted or ChannelOpenRecommendationStatus.Dismissed }
+                && latest.UpdateDatetime > cooldownCutoff)
+            {
+                return (latest, null);
+            }
 
-            // The row is being recycled, so the previous decision's trail would misrepresent it. The
-            // promotion itself survives on the request and in the audit log.
-            existing.ChannelOperationRequestId = null;
-            existing.ChannelOperationRequest = null;
-            existing.DismissReason = null;
-            existing.SetUpdateDatetime();
+            // Past rows stay as history. Insert via FK only — never let the Node nav try to
+            // insert/attach a Node.
+            recommendation.Node = null;
+            recommendation.SetCreationDatetime();
+            recommendation.SetUpdateDatetime();
+            await context.ChannelOpenRecommendations.AddAsync(recommendation);
             await context.SaveChangesAsync();
 
-            return (existing, null);
+            return (recommendation, null);
         }
         catch (Exception e)
         {
@@ -155,13 +200,14 @@ public class ChannelOpenRecommendationRepository : IChannelOpenRecommendationRep
         }
     }
 
-    public async Task<int> ExpireOpen(int nodeId)
+    public async Task<int> ExpireOpen(int nodeId, DateTimeOffset notSeenSince)
     {
         await using var context = await _dbContextFactory.CreateDbContextAsync();
 
         return await context.ChannelOpenRecommendations
             .Where(x => x.NodeId == nodeId
-                        && x.Status == ChannelOpenRecommendationStatus.Open)
+                        && x.Status == ChannelOpenRecommendationStatus.Open
+                        && x.LastEvidenceAt < notSeenSince)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(x => x.Status, ChannelOpenRecommendationStatus.Expired)
                 .SetProperty(x => x.UpdateDatetime, DateTimeOffset.UtcNow));
@@ -218,6 +264,8 @@ public class ChannelOpenRecommendationRepository : IChannelOpenRecommendationRep
             .Where(x => x.NodeId == nodeId
                         && (x.Status == ChannelOpenRecommendationStatus.Promoted
                             || x.Status == ChannelOpenRecommendationStatus.Dismissed))
-            .ToDictionaryAsync(x => x.PeerPubKey, x => x.UpdateDatetime);
+            .GroupBy(x => x.PeerPubKey)
+            .Select(g => new { PeerPubKey = g.Key, LastDecision = g.Max(x => x.UpdateDatetime) })
+            .ToDictionaryAsync(x => x.PeerPubKey, x => x.LastDecision);
     }
 }
