@@ -908,15 +908,18 @@
                             </FieldHelp>
                             @foreach (var peer in _reservedPeers)
                             {
-                                <Row>
+                                <Row @key="peer">
                                     <Column ColumnSize="ColumnSize.Is9">
-                                        <SelectList TItem="Node"
-                                                    TValue="int"
-                                                    Data="@_reservablePeers"
-                                                    TextField="@(item => string.IsNullOrWhiteSpace(item.Name) ? item.PubKey : $"{item.Name} ({StringHelper.TruncateTail(item.PubKey, 12)})")"
-                                                    ValueField="@(item => item.Id)"
-                                                    @bind-SelectedValue="@peer.PeerNodeId"
-                                                    DefaultItemText="Choose a node" />
+                                        <Autocomplete TItem="Node"
+                                                      TValue="int"
+                                                      Data="@_reservablePeers"
+                                                      TextField="@(item => string.IsNullOrWhiteSpace(item.Name) ? item.PubKey : $"{item.Name} ({StringHelper.TruncateTail(item.PubKey, 12)})")"
+                                                      ValueField="@(item => item.Id)"
+                                                      @bind-SelectedValue="@peer.PeerNodeId"
+                                                      Placeholder="Search by name or pubkey"
+                                                      FreeTyping="false"
+                                                      MinLength="0"
+                                                      CustomFilter="@ReservablePeerFilter" />
                                     </Column>
                                     <Column ColumnSize="ColumnSize.Is2">
                                         <Addons>
@@ -1569,6 +1572,12 @@
     }
 
     private void AddReservedPeer() => _reservedPeers.Add(new ReservedChannelOpenPeer { BudgetPct = 10 });
+
+    // On the whole pubkey, which the label truncates.
+    private static bool ReservablePeerFilter(Node node, string search)
+        => string.IsNullOrWhiteSpace(search)
+           || (node.Name?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)
+           || node.PubKey.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private void OnSelectedAutoChannelOpenWalletChanged(int walletId)
     {
