@@ -344,10 +344,10 @@ public class ChannelOpenPromotionServiceTests
     }
 
     [Fact]
-    public async Task Promote_ReservedPeerWithNoPolicyToInherit_OpensAtTheNodeDefaultFee()
+    public async Task Promote_ReservedPeerWithNoFee_IsRefused()
     {
-        // A reserved peer we had no channel with has nothing to copy, so the request carries no fee
-        // and the channel opens at the node's default.
+        // The job always gives a reserved peer a fee, copied or the one set on its reservation, so a row
+        // without one is refused like any other rather than opened at the node's default.
         ArrangePromotable();
         _recommendationRepository
             .Setup(x => x.GetById(RecommendationId))
@@ -359,6 +359,28 @@ public class ChannelOpenPromotionServiceTests
                 reserved.InheritedBaseFeeMsat = null;
                 return reserved;
             });
+
+        var (ok, error) = await BuildService().Promote(RecommendationId, 5_000_000, userId: "u1");
+
+        ok.Should().BeFalse();
+        error.Should().Contain("no inherited fee policy");
+        _channelOperationRequestRepository.Verify(x => x.AddAsync(It.IsAny<ChannelOperationRequest>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Promote_ReservedPeer_OpensAtTheFeeItCarries()
+    {
+        ArrangePromotable();
+        _recommendationRepository
+            .Setup(x => x.GetById(RecommendationId))
+            .ReturnsAsync(() =>
+            {
+                var reserved = Recommendation();
+                reserved.IsReservedPeer = true;
+                reserved.InheritedFeeRatePpm = 750;
+                reserved.InheritedBaseFeeMsat = 2_000;
+                return reserved;
+            });
         ChannelOperationRequest? captured = null;
         _channelOperationRequestRepository
             .Setup(x => x.AddAsync(It.IsAny<ChannelOperationRequest>()))
@@ -367,8 +389,8 @@ public class ChannelOpenPromotionServiceTests
         var (ok, _) = await BuildService().Promote(RecommendationId, 5_000_000, userId: "u1");
 
         ok.Should().BeTrue();
-        captured!.InitialChannelFeeRatePpm.Should().BeNull();
-        captured.InitialChannelBaseFeeMsat.Should().BeNull();
+        captured!.InitialChannelFeeRatePpm.Should().Be(750);
+        captured.InitialChannelBaseFeeMsat.Should().Be(2_000);
         captured.Description.Should().Contain("reserved peer");
     }
 

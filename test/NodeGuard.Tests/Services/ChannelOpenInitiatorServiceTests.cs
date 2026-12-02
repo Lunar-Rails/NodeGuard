@@ -161,14 +161,16 @@ public class ChannelOpenInitiatorServiceTests
     }
 
     [Fact]
-    public void Evaluate_ReservedPeerWithNoChannel_IsPlannedAtTheNodeDefaultFee()
+    public void Evaluate_ReservedPeerWithNoChannel_IsPlannedAtThePolicyItCarries()
     {
-        var result = Evaluate(ReservedPeer(usableLocalSats: 0, capacitySats: 0, noPolicy: true));
+        // The job hands a channel-less reserved peer the fee set on its reservation.
+        var result = Evaluate(ReservedPeer(usableLocalSats: 0, capacitySats: 0));
 
         var plan = result.Plans.Should().ContainSingle().Subject;
         plan.IsReservedPeer.Should().BeTrue();
-        plan.InheritedFeeRatePpm.Should().BeNull();
-        plan.InheritedBaseFeeMsat.Should().BeNull();
+        plan.PeerCapacitySats.Should().Be(0);
+        plan.InheritedFeeRatePpm.Should().Be(1_200);
+        plan.InheritedBaseFeeMsat.Should().Be(1_000);
     }
 
     [Fact]

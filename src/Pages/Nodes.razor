@@ -905,11 +905,12 @@
                                 Registered nodes with their own share of the budget, such as a swap service. They skip the earning evidence: a reserved peer gets a channel
                                 whenever its usable outbound is below @Constants.AUTO_CHANNEL_OPEN_LOW_OUTBOUND_PCT%, or we have no channel with it yet.
                                 Other peers can't spend a reserved share. A reserved peer spends its own share first, then the rest of the budget.
+                                The fee rate and base fee are what its channel opens at when we have no channel with it to copy a fee from.
                             </FieldHelp>
                             @foreach (var peer in _reservedPeers)
                             {
                                 <Row @key="peer">
-                                    <Column ColumnSize="ColumnSize.Is9">
+                                    <Column ColumnSize="ColumnSize.Is4">
                                         <Autocomplete TItem="Node"
                                                       TValue="int"
                                                       Data="@_reservablePeers"
@@ -934,6 +935,34 @@
                                             </Addon>
                                             <Addon AddonType="AddonType.End">
                                                 <AddonLabel>%</AddonLabel>
+                                            </Addon>
+                                        </Addons>
+                                    </Column>
+                                    <Column ColumnSize="ColumnSize.Is2">
+                                        <Addons>
+                                            <Addon AddonType="AddonType.Body">
+                                                <NumericPicker TValue="long?"
+                                                               @bind-Value="@peer.FeeRatePpm"
+                                                               Decimals="0"
+                                                               Min="0"
+                                                               Placeholder="Fee rate" />
+                                            </Addon>
+                                            <Addon AddonType="AddonType.End">
+                                                <AddonLabel>ppm</AddonLabel>
+                                            </Addon>
+                                        </Addons>
+                                    </Column>
+                                    <Column ColumnSize="ColumnSize.Is3">
+                                        <Addons>
+                                            <Addon AddonType="AddonType.Body">
+                                                <NumericPicker TValue="long?"
+                                                               @bind-Value="@peer.BaseFeeMsat"
+                                                               Decimals="0"
+                                                               Min="0"
+                                                               Placeholder="Base fee" />
+                                            </Addon>
+                                            <Addon AddonType="AddonType.End">
+                                                <AddonLabel>msat</AddonLabel>
                                             </Addon>
                                         </Addons>
                                     </Column>
@@ -1455,7 +1484,7 @@
         _channelOpenBudgetRefreshDays = node.AutoChannelOpenBudgetRefreshInterval?.Days ?? 0;
         _channelOpenSizeSats = node.AutoChannelOpenSizeSats ?? 0;
         _reservedPeers = (await ReservedChannelOpenPeerRepository.GetByNode(node.Id))
-            .Select(x => new ReservedChannelOpenPeer { PeerNodeId = x.PeerNodeId, BudgetPct = x.BudgetPct })
+            .Select(x => new ReservedChannelOpenPeer { PeerNodeId = x.PeerNodeId, BudgetPct = x.BudgetPct, FeeRatePpm = x.FeeRatePpm, BaseFeeMsat = x.BaseFeeMsat })
             .ToList();
         _reservablePeers = (await NodeRepository.GetAllForSelection())
             .Where(x => x.Id != node.Id)

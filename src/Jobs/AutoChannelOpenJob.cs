@@ -223,9 +223,9 @@ public class AutoChannelOpenJob : IJob
         var lastDecisionTask = _recommendationRepository.GetLastDecisionByPeer(node.Id);
         await Task.WhenAll(refusalsTask, feesTask, outTask, listChannelsTask, policyTask, lastDecisionTask);
 
+        // Each reserved peer with the fee its channel opens at when we charge it nothing yet.
         var reserved = (node.ReservedChannelOpenPeers ?? [])
-            .Select(x => x.PeerNode!.PubKey)
-            .ToHashSet();
+            .ToDictionary(x => x.PeerNode!.PubKey, x => new LocalOutboundPolicy(x.FeeRatePpm ?? 0, x.BaseFeeMsat ?? 0));
 
         var refusalsByChanId = refusalsTask.Result;
         if (refusalsByChanId.Count == 0 && reserved.Count == 0)
@@ -253,14 +253,14 @@ public class AutoChannelOpenJob : IJob
             .ToDictionary(x => x.Key, x => x.ToList());
 
         // A reserved peer with no channel yet still gets a snapshot, empty, so its first channel opens.
-        foreach (var peer in reserved.Where(x => !channelsByPeer.ContainsKey(x)))
+        foreach (var peer in reserved.Keys.Where(x => !channelsByPeer.ContainsKey(x)))
         {
             channelsByPeer[peer] = [];
         }
 
         return channelsByPeer
             .Select(peerChannels => (Peer: peerChannels.Key, Channels: peerChannels.Value))
-            .Where(x => reserved.Contains(x.Peer) || x.Channels.Sum(c => refusalsByChanId.GetValueOrDefault(c.ChanId)) > 0)
+            .Where(x => reserved.ContainsKey(x.Peer) || x.Channels.Sum(c => refusalsByChanId.GetValueOrDefault(c.ChanId)) > 0)
             .Select(x => new PeerSnapshot(
                 PeerPubKey: x.Peer,
                 EarnedFeeSats: x.Channels.Sum(c => feesByChanId.GetValueOrDefault(c.ChanId)) / 1000,
@@ -270,13 +270,14 @@ public class AutoChannelOpenJob : IJob
                 // most of what local_balance reports.
                 UsableLocalSats: x.Channels.Sum(c => Math.Max(0, c.LocalBalance - c.LocalChanReserveSat)),
                 CapacitySats: x.Channels.Sum(c => c.Capacity),
-                // The highest rate, with the base fee from that same channel rather than a mix.
+                // The highest rate, with the base fee from that same channel rather than a mix. A reserved
+                // peer with none to copy falls back to the fee set on its reservation.
                 OutboundPolicy: x.Channels
                     .Select(c => policyByChanId != null && policyByChanId.TryGetValue(c.ChanId, out var p) ? p : null)
                     .Where(p => p != null)
-                    .MaxBy(p => p!.FeeRatePpm),
+                    .MaxBy(p => p!.FeeRatePpm) ?? reserved.GetValueOrDefault(x.Peer),
                 OnCooldown: lastDecisionByPeer.TryGetValue(x.Peer, out var last) && last > cooldownCutoff,
-                IsReserved: reserved.Contains(x.Peer)))
+                IsReserved: reserved.ContainsKey(x.Peer)))
             .ToList();
     }
 

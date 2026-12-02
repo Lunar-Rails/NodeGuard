@@ -47,6 +47,8 @@ public class AutoChannelOpenJobTests
     private const ulong SecondPeerChanId = 1002;
     private const long SizeSats = 5_000_000;
     private const string ReservedPeer = "03loop";
+    private const long ReservedFeeRatePpm = 750;
+    private const long ReservedBaseFeeMsat = 2_000;
 
     private readonly Mock<ILogger<AutoChannelOpenJob>> _logger = new();
     private readonly Mock<INodeRepository> _nodeRepository = new();
@@ -125,7 +127,7 @@ public class AutoChannelOpenJobTests
             RoutingEngineDryRun = dryRun,
             // No channel to the reserved peer: it only ever qualifies as reserved.
             ReservedChannelOpenPeers = reservedPct > 0
-                ? [new ReservedChannelOpenPeer { NodeId = NodeId, PeerNode = new Node { PubKey = ReservedPeer }, BudgetPct = reservedPct }]
+                ? [new ReservedChannelOpenPeer { NodeId = NodeId, PeerNode = new Node { PubKey = ReservedPeer }, BudgetPct = reservedPct, FeeRatePpm = ReservedFeeRatePpm, BaseFeeMsat = ReservedBaseFeeMsat }]
                 : [],
         };
 
@@ -549,7 +551,7 @@ public class AutoChannelOpenJobTests
     // ── Reserved peers ─────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Execute_ReservedPeerWithNoChannel_IsRecordedAsReservedAtTheNodeDefaultFee()
+    public async Task Execute_ReservedPeerWithNoChannel_IsRecordedAsReservedAtTheFeeOfItsReservation()
     {
         ArrangeQualifyingPeer(reservedPct: 20);
 
@@ -560,7 +562,8 @@ public class AutoChannelOpenJobTests
             && r.IsReservedPeer
             && r.PeerCapacitySats == 0
             && r.SuggestedCapacitySats == SizeSats
-            && r.InheritedFeeRatePpm == null)), Times.Once);
+            && r.InheritedFeeRatePpm == ReservedFeeRatePpm
+            && r.InheritedBaseFeeMsat == ReservedBaseFeeMsat)), Times.Once);
         _recommendationRepository.Verify(x => x.Upsert(It.Is<ChannelOpenRecommendation>(r => r.PeerPubKey == Peer && !r.IsReservedPeer)), Times.Once);
     }
 

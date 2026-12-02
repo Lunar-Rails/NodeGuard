@@ -39,11 +39,11 @@ Promoting creates a `ChannelOperationRequest` to open a public channel to the pe
 - With a **hot wallet** that needs no human signature, the template PSBT is built and `ChannelOpenJob` is scheduled straight away. If the template can't be built (no spendable coins), the request fails.
 - Otherwise the request stays **Pending** for the wallet's signers, like any other channel open.
 
-**The fee the channel opens at.** A new channel arrives with all its balance on our side, so at the node's default fee it would become the cheapest route to a peer we already know is in demand. It opens instead at the highest fee rate we currently charge on our channels to that peer, with the base fee of that same channel. The policy is captured with the evidence on every run, and the channel opens at the one captured last, without asking LND again at promotion. The one exception is a reserved peer we have no channel with: there is no fee to copy, so its channel opens at the node's default.
+**The fee the channel opens at.** A new channel arrives with all its balance on our side, so at the node's default fee it would become the cheapest route to a peer we already know is in demand. It opens instead at the highest fee rate we currently charge on our channels to that peer, with the base fee of that same channel. The policy is captured with the evidence on every run, and the channel opens at the one captured last, without asking LND again at promotion. The one exception is a reserved peer we have no fee to copy from, usually because we have no channel with it yet: its channel opens at the fee rate and base fee set on its reservation.
 
 ## Reserved peers
 
-Some peers need channels whether or not they earn us anything. A swap service such as Loop is the usual case: our swap-outs are our own payments to it, not forwards, so the route to it never earns fees and never passes check 1. Each node can list such peers on the Nodes page (Automatic Channel Opening ▸ Reserved Peers). Each one is a node registered in NodeGuard, picked from a list, with a share of the budget in percent. The shares of a node add up to at most 100%.
+Some peers need channels whether or not they earn us anything. A swap service such as Loop is the usual case: our swap-outs are our own payments to it, not forwards, so the route to it never earns fees and never passes check 1. Each node can list such peers on the Nodes page (Automatic Channel Opening ▸ Reserved Peers). Each one is a node registered in NodeGuard, picked from a list, with a share of the budget in percent, a fee rate and a base fee. The shares of a node add up to at most 100%. Both fees are required.
 
 A reserved peer skips the evidence (checks 1, 2 and 5). It qualifies when:
 - the usable outbound to it is below `AUTO_CHANNEL_OPEN_LOW_OUTBOUND_PCT` of the capacity we have with it, or we have no channel with it at all;
@@ -103,7 +103,7 @@ For example, with a 10 BTC budget and Loop reserved at 30%, other peers can comm
 - **Funding wallet**: the wallet the channels are paid from. Required.
 - **Channel size**: the capacity of every recommended channel. Required, at least `MINIMUM_CHANNEL_CAPACITY_SATS`.
 - **Budget** and **budget refresh interval**. A budget is required.
-- **Reserved peers**: a registered node and a share of the budget for each. See [Reserved peers](#reserved-peers).
+- **Reserved peers**: a registered node, a share of the budget and an opening fee (rate and base) for each. See [Reserved peers](#reserved-peers).
 - **Dry run**, shared with the fee engine and the rebalancer.
 
 A node without a funding wallet, channel size or budget is skipped, and the job logs why. The Routing Management page shows the size, the budget and what the current period has committed next to the recommendations, and warns when the feature is globally off or the node has no funding wallet.

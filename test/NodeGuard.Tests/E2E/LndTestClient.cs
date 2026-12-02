@@ -188,6 +188,20 @@ internal sealed class LndTestClient
         }, _auth);
     }
 
+    // Cooperative, so the peer must be online. Returns once the closing tx is BROADCAST — the caller mines.
+    public async Task CloseChannelAsync(string channelPoint)
+    {
+        var parts = channelPoint.Split(':');
+        using var call = Lightning.CloseChannel(new CloseChannelRequest
+        {
+            ChannelPoint = new ChannelPoint { FundingTxidStr = parts[0], OutputIndex = uint.Parse(parts[1]) },
+            // No fee rate of our own: the peer proposes its estimate, and one far below it caps what we
+            // accept at 3x ours and fails the close. Both nodes estimate off the same bitcoind.
+            MaxFeePerVbyte = 100,
+        }, _auth);
+        await call.ResponseStream.MoveNext(CancellationToken.None);
+    }
+
     public async Task<string> AddInvoiceAsync(long amtSats)
     {
         var resp = await Lightning.AddInvoiceAsync(new Invoice { Value = amtSats }, _auth);

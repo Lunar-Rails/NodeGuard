@@ -46,8 +46,27 @@ public class ValidationHelperTests
     private const int Boltz = 11;
     private const int OwnNode = 1;
 
-    private static ReservedChannelOpenPeer Reserved(int peerNodeId, int pct = 20)
-        => new() { PeerNodeId = peerNodeId, BudgetPct = pct };
+    private static ReservedChannelOpenPeer Reserved(int peerNodeId, int pct = 20, long? feeRatePpm = 500, long? baseFeeMsat = 1_000)
+        => new() { PeerNodeId = peerNodeId, BudgetPct = pct, FeeRatePpm = feeRatePpm, BaseFeeMsat = baseFeeMsat };
+
+    [Fact]
+    public void ValidateReservedChannelOpenPeers_ZeroFees_Pass()
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, feeRatePpm: 0, baseFeeMsat: 0)], OwnNode)
+            .Should().BeNull();
+
+    [Theory]
+    [InlineData(null, 1_000L)]
+    [InlineData(500L, null)]
+    public void ValidateReservedChannelOpenPeers_FeeLeftUnset_Fails(long? feeRatePpm, long? baseFeeMsat)
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, feeRatePpm: feeRatePpm, baseFeeMsat: baseFeeMsat)], OwnNode)
+            .Should().Contain("Set a fee rate and a base fee");
+
+    [Theory]
+    [InlineData(-1L, 1_000L)]
+    [InlineData(500L, -1L)]
+    public void ValidateReservedChannelOpenPeers_NegativeFee_Fails(long? feeRatePpm, long? baseFeeMsat)
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, feeRatePpm: feeRatePpm, baseFeeMsat: baseFeeMsat)], OwnNode)
+            .Should().Contain("can't be negative");
 
     [Fact]
     public void ValidateReservedChannelOpenPeers_SharesUpToAHundredPercent_Pass()

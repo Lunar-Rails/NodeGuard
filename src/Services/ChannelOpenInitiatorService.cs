@@ -25,7 +25,7 @@ namespace NodeGuard.Services;
 /// <summary>
 /// Everything the planner knows about one peer, aggregated over all our open channels to it. LND
 /// forwards non-strictly and reports whichever channel it tried last, so the peer is the identity.
-/// A reserved peer we have no channel with has a zero capacity and no policy.
+/// A reserved peer we have no channel with has a zero capacity and the policy set on its reservation.
 /// </summary>
 public record PeerSnapshot(
     string PeerPubKey,

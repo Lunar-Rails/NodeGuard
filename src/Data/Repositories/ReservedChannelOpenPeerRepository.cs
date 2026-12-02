@@ -73,7 +73,9 @@ public class ReservedChannelOpenPeerRepository : IReservedChannelOpenPeerReposit
                 {
                     NodeId = nodeId,
                     PeerNodeId = peer.PeerNodeId,
-                    BudgetPct = peer.BudgetPct
+                    BudgetPct = peer.BudgetPct,
+                    FeeRatePpm = peer.FeeRatePpm,
+                    BaseFeeMsat = peer.BaseFeeMsat
                 };
                 row.SetCreationDatetime();
                 row.SetUpdateDatetime();

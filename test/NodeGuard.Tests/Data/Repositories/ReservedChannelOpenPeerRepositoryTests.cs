@@ -51,7 +51,7 @@ public class ReservedChannelOpenPeerRepositoryTests
     }
 
     private static ReservedChannelOpenPeer Reserved(int peerNodeId, int pct)
-        => new() { PeerNodeId = peerNodeId, BudgetPct = pct };
+        => new() { PeerNodeId = peerNodeId, BudgetPct = pct, FeeRatePpm = 500, BaseFeeMsat = 1_000 };
 
     [Fact]
     public async Task ReplaceForNode_ReplacesTheWholeListOfThatNodeOnly()
@@ -65,7 +65,7 @@ public class ReservedChannelOpenPeerRepositoryTests
 
         ok.Should().BeTrue(error);
         (await repository.GetByNode(1)).Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new { PeerNodeId = Loop, BudgetPct = 30, PeerNode = new { PubKey = "loop" } });
+            .Which.Should().BeEquivalentTo(new { PeerNodeId = Loop, BudgetPct = 30, FeeRatePpm = 500L, BaseFeeMsat = 1_000L, PeerNode = new { PubKey = "loop" } });
         (await repository.GetByNode(2)).Should().ContainSingle().Which.BudgetPct.Should().Be(50);
     }
 

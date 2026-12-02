@@ -265,10 +265,6 @@
                                             {
                                                 <span class="pk">@rec.InheritedFeeRatePpm ppm / @(rec.InheritedBaseFeeMsat ?? 0) msat</span>
                                             }
-                                            else if (rec.IsReservedPeer && rec.InheritedFeeRatePpm is null)
-                                            {
-                                                <span class="pk" title="No channel to this peer to copy a fee from">node default</span>
-                                            }
                                             else
                                             {
                                                 <span class="pk" title="Written before the opening fee was captured; the next run replaces it">—</span>

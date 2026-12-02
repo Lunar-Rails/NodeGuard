@@ -1323,11 +1323,17 @@ namespace NodeGuard.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<long>("BaseFeeMsat")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("BudgetPct")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("CreationDatetime")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("FeeRatePpm")
+                        .HasColumnType("bigint");
 
                     b.Property<int>("NodeId")
                         .HasColumnType("integer");

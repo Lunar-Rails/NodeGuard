@@ -17,11 +17,14 @@
  *
  */
 
+using System.ComponentModel.DataAnnotations;
+
 namespace NodeGuard.Data.Models;
 
 /// <summary>
 /// A peer that gets its own share of the node's channel open budget, such as a swap service. It skips
 /// the earning evidence: it qualifies on low outbound alone, or on having no channel with us at all.
+/// Its channel opens at the fee set here whenever we have no fee toward it to copy.
 /// The peer is one of the registered nodes, so its name and pubkey are read from there.
 /// <para>
 /// One row per (<see cref="NodeId"/>, <see cref="PeerNodeId"/>). Shares of one node sum to at most 100.
@@ -37,4 +40,11 @@ public class ReservedChannelOpenPeer : Entity
 
     /// Share of the node's channel open budget reserved for this peer, 1 to 100.
     public int BudgetPct { get; set; }
+
+    /// Nullable so a form can leave it unset, required so no row is saved without it.
+    [Required]
+    public long? FeeRatePpm { get; set; }
+
+    [Required]
+    public long? BaseFeeMsat { get; set; }
 }

@@ -104,9 +104,8 @@ public class ChannelOpenPromotionService : IChannelOpenPromotionService
             // cheapest route to a peer the drain evidence proves is expensive. It opens at the price we
             // already charge that peer, captured with the evidence and gated on — asking LND again here
             // would reprice off gossip and could contradict the number the operator approved. A reserved
-            // peer we had no channel with has no price to copy, so it opens at the node's default.
-            if (recommendation.InheritedFeeRatePpm is < 0
-                || (recommendation.InheritedFeeRatePpm is null && !recommendation.IsReservedPeer))
+            // peer we had no channel with has no price to copy, so it carries the one set on its reservation.
+            if (recommendation.InheritedFeeRatePpm is null or < 0)
             {
                 return (false, $"Recommendation {recommendationId} carries no inherited fee policy, so there is no price to open at — it predates fee capture and will be replaced on the next run");
             }
@@ -171,10 +170,10 @@ public class ChannelOpenPromotionService : IChannelOpenPromotionService
                     InitialChannelFeeRatePpm = recommendation.InheritedFeeRatePpm,
                     Description = $"Channel open request created from recommendation {recommendationId} " +
                                   $"({capacitySats} sats, suggested {recommendation.SuggestedCapacitySats} sats, " +
-                                  (recommendation.InheritedFeeRatePpm is null
-                                      ? "opening at the node's default fee)"
-                                      : $"opening at {recommendation.InheritedFeeRatePpm} ppm / {recommendation.InheritedBaseFeeMsat} msat, " +
-                                        $"the most we already charge this peer)")
+                                  $"opening at {recommendation.InheritedFeeRatePpm} ppm / {recommendation.InheritedBaseFeeMsat} msat, " +
+                                  (recommendation.IsReservedPeer && recommendation.PeerCapacitySats == 0
+                                      ? "the fee set for this reserved peer)"
+                                      : "the most we already charge this peer)")
                 });
 
             _logger.LogInformation(

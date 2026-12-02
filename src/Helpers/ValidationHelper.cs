@@ -203,6 +203,16 @@ public static class ValidationHelper
             {
                 return "Every reserved peer's budget share must be between 1 and 100%";
             }
+
+            if (peer.FeeRatePpm is null || peer.BaseFeeMsat is null)
+            {
+                return "Set a fee rate and a base fee for every reserved peer";
+            }
+
+            if (peer.FeeRatePpm < 0 || peer.BaseFeeMsat < 0)
+            {
+                return "A reserved peer's fee rate and base fee can't be negative";
+            }
         }
 
         if (peers.GroupBy(x => x.PeerNodeId).Any(x => x.Count() > 1))

@@ -32,6 +32,8 @@ namespace NodeGuard.Tests.E2E;
 /// to carol is drained, and alice's next payments over the same route are refused at bob's link with
 /// INSUFFICIENT_BALANCE. Bob is then switched on in Recommendation mode (row recorded, nothing opened) and
 /// then in Auto mode (request created, channel opened at the price bob already charges carol).
+/// Two more scenarios cover reserved peers: one with no channel and no evidence opens at the fee set for it,
+/// and one still opens when its share is all the budget has left, while the earning peer is skipped.
 /// Order-agnostic and self-resetting; serial with the other e2e classes via <c>[Collection("E2E")]</c>.
 /// </summary>
 [Trait("Category", "E2E")]
@@ -40,6 +42,16 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
 {
     private const long SizeSats = 5_000_000;
     private const long BudgetSats = 50_000_000;
+
+    // The size of the alice→bob channel the other scenarios open, so the one left behind serves them
+    private const long FirstChannelSizeSats = 16_000_000;
+    private const int FirstChannelReservedPct = 50;
+    // Unlike anything setup-e2e or LND's defaults give a channel, so only the reservation explains them
+    private const long ReservedFeeRatePpm = 777;
+    private const long ReservedBaseFeeMsat = 3_000;
+    // 90% of it is one channel for the reserved peer; the other 10% is below the size
+    private const long ReservedShareOnlyBudgetSats = 6_000_000;
+    private const int ReservedShareOnlyPct = 90;
 
     private const long EarningPaymentSats = 100_000;
     private const long RefusedPaymentSats = 1_000_000;
@@ -89,7 +101,7 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
 
             // ── Recommendation mode: recorded, nothing opened ────────────────────────────────────
             await EnableAsync(scenario.BobNodeId, walletId, AutoChannelOpenMode.Recommendation);
-            var recommendation = await PollRecommendationAsync(scenario, r => r.Status == ChannelOpenRecommendationStatus.Open,
+            var recommendation = await PollRecommendationAsync(scenario.BobNodeId, carol.PubKey, r => r.Status == ChannelOpenRecommendationStatus.Open,
                 "AutoChannelOpenJob recorded an open recommendation for carol");
 
             recommendation.SuggestedCapacitySats.Should().Be(SizeSats, "every open uses the node's fixed size");
@@ -104,7 +116,7 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
 
             // ── Auto mode: promoted, request created, channel opened ─────────────────────────────
             await EnableAsync(scenario.BobNodeId, walletId, AutoChannelOpenMode.Auto);
-            recommendation = await PollRecommendationAsync(scenario,
+            recommendation = await PollRecommendationAsync(scenario.BobNodeId, carol.PubKey,
                 r => r.Status == ChannelOpenRecommendationStatus.Promoted,
                 "AutoChannelOpenJob promoted carol's recommendation");
             recommendation.ChannelOperationRequestId.Should().NotBeNull("promotion links the request it created");
@@ -162,6 +174,164 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
         }
     }
 
+    /// <summary>
+    /// Alice reserves bob with no channel between them and no forwards or refusals anywhere. The job
+    /// recommends bob as reserved at the fee set on the reservation, and in Auto mode opens the channel
+    /// at it. Every alice↔bob channel is closed first; the one opened here replaces them.
+    /// </summary>
+    [E2EFact, Trait("Speed", "Slow")]
+    public async Task AutoChannelOpen_ReservedPeerWithNoChannel_RecommendsThenOpensAtItsReservedFee()
+    {
+        var scenario = await LoadScenarioAsync();
+        var (client, headers, rpc) = (scenario.Client, scenario.Headers, scenario.Rpc);
+        var (alice, bob) = (scenario.Alice, scenario.Bob);
+        var walletId = int.Parse(Env("E2E_HOT_WALLET_ID", "3"));
+
+        try
+        {
+            await ResetAutoChannelOpenAsync(scenario.AliceNodeId, dynamicFees: false);
+            // No forwards and no refusals: the reservation is the only reason bob can qualify
+            await ResetRoutingEngineStateAsync();
+
+            await CloseChannelsAsync(rpc, alice, bob);
+            // Peers with no channel are not kept connected, and alice can't learn bob's address from gossip
+            await alice.ConnectAsync(bob.PubKey, $"{bob.Name}:9735");
+            await ReserveAsync(scenario.AliceNodeId, scenario.BobNodeId, FirstChannelReservedPct);
+
+            // Earlier scenarios leave unconfirmed change in the hot wallet; the wallet check only counts
+            // confirmed coins
+            await MineAsync(rpc, 6);
+
+            // ── Recommendation mode: recorded as reserved, nothing opened ────────────────────────
+            await EnableAsync(scenario.AliceNodeId, walletId, AutoChannelOpenMode.Recommendation, FirstChannelSizeSats);
+            var recommendation = await PollRecommendationAsync(scenario.AliceNodeId, bob.PubKey,
+                r => r.Status == ChannelOpenRecommendationStatus.Open,
+                "AutoChannelOpenJob recorded an open recommendation for the reserved bob");
+
+            recommendation.IsReservedPeer.Should().BeTrue();
+            recommendation.SuggestedCapacitySats.Should().Be(FirstChannelSizeSats);
+            recommendation.EarnedFeeSats.Should().Be(0, "a reserved peer needs no earnings");
+            recommendation.Refusals.Should().Be(0, "a reserved peer needs no refusals");
+            recommendation.PeerCapacitySats.Should().Be(0, "alice has no channel with bob");
+            recommendation.InheritedFeeRatePpm.Should().Be(ReservedFeeRatePpm, "with no channel to copy a price from, the reservation's applies");
+            recommendation.InheritedBaseFeeMsat.Should().Be(ReservedBaseFeeMsat);
+            recommendation.ChannelOperationRequestId.Should().BeNull("Recommendation mode leaves the decision to a person");
+
+            // ── Auto mode: promoted, request created, channel opened at the reserved fee ─────────
+            await EnableAsync(scenario.AliceNodeId, walletId, AutoChannelOpenMode.Auto, FirstChannelSizeSats);
+            recommendation = await PollRecommendationAsync(scenario.AliceNodeId, bob.PubKey,
+                r => r.Status == ChannelOpenRecommendationStatus.Promoted,
+                "AutoChannelOpenJob promoted the reserved bob's recommendation");
+            recommendation.ChannelOperationRequestId.Should().NotBeNull("promotion links the request it created");
+            var requestId = recommendation.ChannelOperationRequestId!.Value;
+
+            await using (var db = CreateDbContext())
+            {
+                var request = await db.ChannelOperationRequests.AsNoTracking().SingleAsync(r => r.Id == requestId);
+                request.Status.Should().NotBe(ChannelOperationRequestStatus.Failed,
+                    "the promoted request must reach dispatch — check NodeGuard's log for the promotion failure reason");
+                request.SourceNodeId.Should().Be(scenario.AliceNodeId);
+                request.DestNodeId.Should().Be(scenario.BobNodeId);
+                request.SatsAmount.Should().Be(FirstChannelSizeSats);
+                request.InitialChannelFeeRatePpm.Should().Be(ReservedFeeRatePpm);
+                request.InitialChannelBaseFeeMsat.Should().Be(ReservedBaseFeeMsat);
+            }
+
+            var channelId = (int)await MineUntilChannelOpenedAsync(client, headers, rpc, requestId);
+            var newScid = await ScidOfAsync(channelId);
+
+            var opened = await PollAsync(
+                async () => (await alice.ChannelsToAsync(bob.PubKey)).FirstOrDefault(c => c.ChanId == newScid),
+                c => c is { Active: true },
+                attempts: 20, delay: TimeSpan.FromSeconds(3),
+                what: $"alice's new channel {newScid} to bob is active");
+            opened!.Capacity.Should().Be(FirstChannelSizeSats);
+            opened.Initiator.Should().BeTrue("alice funded it");
+
+            var newPolicy = await alice.OutboundPolicyAsync(newScid);
+            newPolicy.Should().NotBeNull();
+            newPolicy!.FeePerMil.Should().Be(ReservedFeeRatePpm, "the new channel opens at the fee set for the reserved peer");
+            newPolicy.BaseFeeMsat.Should().Be(ReservedBaseFeeMsat);
+            _output.WriteLine($"[result] channel #{channelId} scid {newScid}: {opened.Capacity} sats at {newPolicy.FeePerMil} ppm / {newPolicy.BaseFeeMsat} msat");
+        }
+        finally
+        {
+            await ResetAutoChannelOpenAsync(scenario.AliceNodeId, dynamicFees: scenario.AliceDynamicFees);
+        }
+    }
+
+    /// <summary>
+    /// Bob's budget leaves ordinary peers less than one channel, with the rest reserved for alice. Carol
+    /// earns and refuses exactly as in the first scenario and gets nothing; alice, short of outbound and
+    /// with no evidence at all, still gets her channel out of her own share.
+    /// </summary>
+    [E2EFact, Trait("Speed", "Slow")]
+    public async Task AutoChannelOpen_OnlyTheReservedShareLeft_SkipsTheEarningPeerAndOpensTheReservedOne()
+    {
+        var scenario = await LoadScenarioAsync();
+        var (client, headers, rpc) = (scenario.Client, scenario.Headers, scenario.Rpc);
+        var (alice, bob, carol) = (scenario.Alice, scenario.Bob, scenario.Carol);
+        var walletId = int.Parse(Env("E2E_HOT_WALLET_ID", "3"));
+        ulong? openedScid = null;
+
+        try
+        {
+            await ResetAutoChannelOpenAsync(scenario.BobNodeId, dynamicFees: false);
+            await ResetRoutingEngineStateAsync();
+
+            var aliceToBobScid = await ResolveAliceToBobAsync(client, headers, rpc, alice, bob.PubKey);
+
+            // Carol qualifies on evidence, as in the first scenario
+            await EarnOnBobToCarolAsync(alice, bob, carol, aliceToBobScid);
+            await DrainUsableLocalAsync(bob, carol);
+            await SendRefusedPaymentsAsync(alice, bob, carol, aliceToBobScid);
+
+            // Alice qualifies as reserved once bob is short of outbound to her
+            await DrainUsableLocalAsync(bob, alice);
+            var aliceScids = (await bob.ChannelsToAsync(alice.PubKey)).Select(c => c.ChanId).ToHashSet();
+            var dearest = await DearestPolicyAsync(bob, aliceScids);
+            await ReserveAsync(scenario.BobNodeId, scenario.AliceNodeId, ReservedShareOnlyPct);
+
+            await MineAsync(rpc, 6);
+
+            await EnableAsync(scenario.BobNodeId, walletId, AutoChannelOpenMode.Auto, budgetSats: ReservedShareOnlyBudgetSats);
+            var recommendation = await PollRecommendationAsync(scenario.BobNodeId, alice.PubKey,
+                r => r.Status == ChannelOpenRecommendationStatus.Promoted,
+                "AutoChannelOpenJob promoted the reserved alice's recommendation");
+
+            recommendation.IsReservedPeer.Should().BeTrue();
+            recommendation.SuggestedCapacitySats.Should().Be(SizeSats);
+            recommendation.InheritedFeeRatePpm.Should().Be(dearest.FeePerMil, "bob already has a price toward alice to copy");
+            recommendation.ChannelOperationRequestId.Should().NotBeNull("promotion links the request it created");
+            var requestId = recommendation.ChannelOperationRequestId!.Value;
+
+            var channelId = (int)await MineUntilChannelOpenedAsync(client, headers, rpc, requestId);
+            openedScid = await ScidOfAsync(channelId);
+            aliceScids.Should().NotContain(openedScid.Value, "the open buys a new channel, not one we already had");
+
+            // Read after the open, so the run that promoted alice has long finished with carol
+            await using (var db = CreateDbContext())
+            {
+                var carolRecommendations = await db.ChannelOpenRecommendations.AsNoTracking()
+                    .CountAsync(r => r.NodeId == scenario.BobNodeId && r.PeerPubKey == carol.PubKey);
+                carolRecommendations.Should().Be(0,
+                    $"the {ReservedShareOnlyBudgetSats * (100 - ReservedShareOnlyPct) / 100} sats outside alice's share don't fund a {SizeSats} sats channel");
+            }
+
+            _output.WriteLine($"[result] channel #{channelId} scid {openedScid} opened to the reserved alice; carol skipped");
+        }
+        finally
+        {
+            await ResetAutoChannelOpenAsync(scenario.BobNodeId, dynamicFees: scenario.BobDynamicFees);
+
+            // Outbound from bob to alice would skew the rebalance scenarios
+            if (openedScid != null)
+            {
+                await CloseChannelsAsync(rpc, bob, alice, openedScid);
+            }
+        }
+    }
+
     private sealed record Scenario(
         Nodeguard.NodeGuardService.NodeGuardServiceClient Client,
         Grpc.Core.Metadata Headers,
@@ -169,8 +339,10 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
         LndTestClient Alice,
         LndTestClient Bob,
         LndTestClient Carol,
+        int AliceNodeId,
         int BobNodeId,
         int CarolNodeId,
+        bool AliceDynamicFees,
         bool BobDynamicFees);
 
     private async Task<Scenario> LoadScenarioAsync()
@@ -184,6 +356,7 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
         _output.WriteLine($"alice={aliceNode.PubKey} bob={bobNode.PubKey} carol={carolNode.PubKey}");
 
         await using var db = CreateDbContext();
+        var aliceRow = await db.Nodes.AsNoTracking().SingleAsync(n => n.PubKey == aliceNode.PubKey);
         var bobRow = await db.Nodes.AsNoTracking().SingleAsync(n => n.PubKey == bobNode.PubKey);
         var carolNodeId = await db.Nodes.AsNoTracking().Where(n => n.PubKey == carolNode.PubKey)
             .Select(n => n.Id).SingleAsync();
@@ -193,7 +366,7 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
             LndTestClient.FromEnv("alice", aliceNode.PubKey),
             LndTestClient.FromEnv("bob", bobNode.PubKey),
             LndTestClient.FromEnv("carol", carolNode.PubKey),
-            bobRow.Id, carolNodeId, bobRow.DynamicFeeManagementEnabled);
+            aliceRow.Id, bobRow.Id, carolNodeId, aliceRow.DynamicFeeManagementEnabled, bobRow.DynamicFeeManagementEnabled);
     }
 
     /// <summary>
@@ -334,7 +507,8 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
         return dearest!;
     }
 
-    private static async Task EnableAsync(int nodeId, int walletId, AutoChannelOpenMode mode)
+    private static async Task EnableAsync(int nodeId, int walletId, AutoChannelOpenMode mode,
+        long sizeSats = SizeSats, long budgetSats = BudgetSats)
     {
         await using var db = CreateDbContext();
         var updated = await db.Nodes
@@ -343,24 +517,76 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
                 .SetProperty(n => n.AutoChannelOpenEnabled, true)
                 .SetProperty(n => n.AutoChannelOpenMode, mode)
                 .SetProperty(n => n.AutoChannelOpenWalletId, (int?)walletId)
-                .SetProperty(n => n.AutoChannelOpenSizeSats, (long?)SizeSats)
-                .SetProperty(n => n.AutoChannelOpenBudgetSats, (long?)BudgetSats)
+                .SetProperty(n => n.AutoChannelOpenSizeSats, (long?)sizeSats)
+                .SetProperty(n => n.AutoChannelOpenBudgetSats, (long?)budgetSats)
                 // Null start ⇒ a fresh period, so opens from other scenarios don't count against it
                 .SetProperty(n => n.AutoChannelOpenBudgetStartDatetime, (DateTimeOffset?)null)
                 .SetProperty(n => n.AutoChannelOpenBudgetRefreshInterval, (TimeSpan?)null)
                 .SetProperty(n => n.RoutingEngineDryRun, false));
-        updated.Should().Be(1, "bob should be seeded");
+        updated.Should().Be(1, "the node should be seeded");
+    }
+
+    private static async Task ReserveAsync(int nodeId, int peerNodeId, int budgetPct)
+    {
+        await using var db = CreateDbContext();
+        var now = DateTimeOffset.UtcNow;
+        db.ReservedChannelOpenPeers.Add(new ReservedChannelOpenPeer
+        {
+            NodeId = nodeId,
+            PeerNodeId = peerNodeId,
+            BudgetPct = budgetPct,
+            FeeRatePpm = ReservedFeeRatePpm,
+            BaseFeeMsat = ReservedBaseFeeMsat,
+            CreationDatetime = now,
+            UpdateDatetime = now
+        });
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<ulong> ScidOfAsync(int channelId)
+    {
+        await using var db = CreateDbContext();
+        return await db.Channels.AsNoTracking().Where(c => c.Id == channelId).Select(c => c.ChanId).SingleAsync();
+    }
+
+    /// <summary>
+    /// Closes the channels between two nodes, whoever opened them — all of them, or just
+    /// <paramref name="onlyScid"/> — and mines until LND no longer lists them.
+    /// </summary>
+    private async Task CloseChannelsAsync(NBitcoin.RPC.RPCClient rpc, LndTestClient node, LndTestClient peer, ulong? onlyScid = null)
+    {
+        async Task<List<Lnrpc.Channel>> ReadAsync()
+            => (await node.ChannelsToAsync(peer.PubKey)).Where(c => onlyScid == null || c.ChanId == onlyScid).ToList();
+
+        var channels = await ReadAsync();
+        foreach (var channel in channels)
+        {
+            _output.WriteLine($"[close] {node.Name}↔{peer.Name} scid {channel.ChanId} ({channel.Capacity} sats)");
+            await node.CloseChannelAsync(channel.ChannelPoint);
+        }
+
+        if (channels.Count == 0) return;
+
+        await PollAsync(
+            async () =>
+            {
+                await MineAsync(rpc, 3);
+                return (await ReadAsync()).Count;
+            },
+            left => left == 0,
+            attempts: 20, delay: TimeSpan.FromSeconds(3),
+            what: $"the closed {node.Name}↔{peer.Name} channel(s) are gone from LND");
     }
 
     private async Task<ChannelOpenRecommendation> PollRecommendationAsync(
-        Scenario scenario, Func<ChannelOpenRecommendation, bool> done, string what)
+        int nodeId, string peerPubKey, Func<ChannelOpenRecommendation, bool> done, string what)
     {
         var recommendation = await PollAsync(
             async () =>
             {
                 await using var db = CreateDbContext();
                 var row = await db.ChannelOpenRecommendations.AsNoTracking()
-                    .FirstOrDefaultAsync(r => r.NodeId == scenario.BobNodeId && r.PeerPubKey == scenario.Carol.PubKey);
+                    .FirstOrDefaultAsync(r => r.NodeId == nodeId && r.PeerPubKey == peerPubKey);
                 if (row != null)
                     _output.WriteLine($"[recommendation] #{row.Id} status={row.Status} earned={row.EarnedFeeSats} refusals={row.Refusals} usable={row.UsableLocalSats}/{row.PeerCapacitySats} request={row.ChannelOperationRequestId}");
                 return row;
@@ -373,9 +599,9 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
     }
 
     /// <summary>
-    /// Switches bob's channel opener off and clears his recommendations — on the way in so an earlier run's
-    /// Promoted row can't put carol on cooldown, and on the way out so nothing opens under the next scenario.
-    /// The fee engine stays off during the run so bob's price toward carol can't move under the assertions.
+    /// Switches a node's channel opener off and clears its recommendations and reserved peers — on the way in
+    /// so an earlier run's Promoted row can't put a peer on cooldown, and on the way out so nothing opens under
+    /// the next scenario. The fee engine stays off during the run so prices can't move under the assertions.
     /// </summary>
     private static async Task ResetAutoChannelOpenAsync(int nodeId, bool dynamicFees)
     {
@@ -387,6 +613,7 @@ public class AutoChannelOpenE2ETests : RoutingEngineE2EBase
                 .SetProperty(n => n.AutoChannelOpenMode, AutoChannelOpenMode.Recommendation)
                 .SetProperty(n => n.DynamicFeeManagementEnabled, dynamicFees));
         await db.ChannelOpenRecommendations.Where(r => r.NodeId == nodeId).ExecuteDeleteAsync();
+        await db.ReservedChannelOpenPeers.Where(r => r.NodeId == nodeId).ExecuteDeleteAsync();
     }
 
     // Same quantity as the job's LocalChanReserveSat, off the non-deprecated field
