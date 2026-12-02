@@ -21,6 +21,7 @@ using NodeGuard.Data.Models;
 using NodeGuard.Data.Repositories.Interfaces;
 using NodeGuard.Helpers;
 using NodeGuard.Services;
+using NodeGuard.Services.Spark;
 using Quartz;
 
 namespace NodeGuard.Jobs;
@@ -29,7 +30,8 @@ namespace NodeGuard.Jobs;
 /// Opens a fixed-size channel to a peer whose route earned us fees but keeps running out of outbound.
 /// Writes <see cref="ChannelOpenRecommendation"/> rows, and in <see cref="AutoChannelOpenMode.Auto"/>
 /// promotes them. Promotion removes the human *decision*, not the *signature*: a multisig wallet still
-/// collects signatures through the normal approval flow.
+/// collects signatures through the normal approval flow. An open the automatic swap-out would take
+/// (<see cref="SwapOutForecast"/>) is never promoted: it stays a recommendation for an operator.
 /// </summary>
 [DisallowConcurrentExecution]
 public class AutoChannelOpenJob : IJob
@@ -44,6 +46,8 @@ public class AutoChannelOpenJob : IJob
     private readonly IChannelOperationRequestRepository _channelOperationRequestRepository;
     private readonly IAuditService _auditService;
     private readonly ICoinSelectionService _coinSelectionService;
+    private readonly ISwapOutWarningService _swapOutWarningService;
+    private readonly SparkSettings _sparkSettings;
 
     public AutoChannelOpenJob(
         ILogger<AutoChannelOpenJob> logger,
@@ -55,7 +59,9 @@ public class AutoChannelOpenJob : IJob
         INBXplorerService nbXplorerService,
         IChannelOperationRequestRepository channelOperationRequestRepository,
         IAuditService auditService,
-        ICoinSelectionService coinSelectionService)
+        ICoinSelectionService coinSelectionService,
+        ISwapOutWarningService swapOutWarningService,
+        SparkSettings sparkSettings)
     {
         _logger = logger;
         _nodeRepository = nodeRepository;
@@ -67,6 +73,8 @@ public class AutoChannelOpenJob : IJob
         _channelOperationRequestRepository = channelOperationRequestRepository;
         _auditService = auditService;
         _coinSelectionService = coinSelectionService;
+        _swapOutWarningService = swapOutWarningService;
+        _sparkSettings = sparkSettings;
     }
 
     public async Task Execute(IJobExecutionContext context)
@@ -171,6 +179,12 @@ public class AutoChannelOpenJob : IJob
                 node.Name, rejection.PeerPubKey, rejection.Reason);
         }
 
+        // Read once per run and grown by each promotion below, which LND doesn't report as a pending open yet.
+        var promotes = node.AutoChannelOpenMode == AutoChannelOpenMode.Auto && !node.RoutingEngineDryRun;
+        var localBalanceSats = promotes && classification.Plans.Count > 0 && SwapOutForecast.SwapsOutAutomatically(node)
+            ? await _swapOutWarningService.LocalBalanceSatsAsync(node)
+            : null;
+
         // Each plan was checked against the full remaining budget, so spend has to be tracked across the
         // run — otherwise a per-run cap above 1 would commit the budget once per plan.
         foreach (var plan in classification.Plans)
@@ -182,9 +196,10 @@ public class AutoChannelOpenJob : IJob
                 continue;
             }
 
-            if (await RecordAndMaybePromote(node, plan))
+            if (await RecordAndMaybePromote(node, plan, localBalanceSats))
             {
                 remainingBudget -= plan.SuggestedCapacitySats;
+                localBalanceSats += plan.SuggestedCapacitySats;
             }
         }
     }
@@ -296,8 +311,9 @@ public class AutoChannelOpenJob : IJob
 
     /// <summary>
     /// Returns true only when the run has committed capital, so the caller can decrement its budget.
+    /// <paramref name="localBalanceSats"/> is the node's local balance before this open, null when unread.
     /// </summary>
-    private async Task<bool> RecordAndMaybePromote(Node node, ChannelOpenRecommendation plan)
+    private async Task<bool> RecordAndMaybePromote(Node node, ChannelOpenRecommendation plan, long? localBalanceSats)
     {
         plan.NodeId = node.Id;
 
@@ -353,6 +369,11 @@ public class AutoChannelOpenJob : IJob
             return false;
         }
 
+        if (SwapOutWouldTake(node, recommendation, localBalanceSats))
+        {
+            return false;
+        }
+
         var (promoted, promotionError) = await _promotionService.Promote(
             recommendation.Id, recommendation.SuggestedCapacitySats, userId: null);
 
@@ -363,5 +384,35 @@ public class AutoChannelOpenJob : IJob
         }
 
         return promoted;
+    }
+
+    /// <summary>
+    /// Whether the open is left as a recommendation because the automatic swap-out would take its outbound.
+    /// With no balance to forecast from it is left too: no one is there to confirm the open.
+    /// </summary>
+    private bool SwapOutWouldTake(Node node, ChannelOpenRecommendation recommendation, long? localBalanceSats)
+    {
+        if (!SwapOutForecast.SwapsOutAutomatically(node))
+        {
+            return false;
+        }
+
+        if (localBalanceSats == null)
+        {
+            _logger.LogWarning("Node {NodeName}: could not read the local balance, leaving recommendation {Id} to {Peer} for an operator",
+                node.Name, recommendation.Id, recommendation.PeerPubKey);
+            return true;
+        }
+
+        var swappedSats = SwapOutForecast.SatsSwappedAfterOpen(node, localBalanceSats.Value,
+            recommendation.SuggestedCapacitySats, _sparkSettings);
+        if (swappedSats == null)
+        {
+            return false;
+        }
+
+        _logger.LogWarning("Node {NodeName}: not promoting recommendation {Id} to {Peer} — the automatic swap-out would take {Swapped} of its {Capacity} sats, left for an operator",
+            node.Name, recommendation.Id, recommendation.PeerPubKey, swappedSats, recommendation.SuggestedCapacitySats);
+        return true;
     }
 }
