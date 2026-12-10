@@ -1484,11 +1484,15 @@
         _channelOpenBudgetSats = node.AutoChannelOpenBudgetSats ?? 0;
         _channelOpenBudgetRefreshDays = node.AutoChannelOpenBudgetRefreshInterval?.Days ?? 0;
         _channelOpenSizeSats = node.AutoChannelOpenSizeSats ?? 0;
-        _reservedPeers = (await ReservedChannelOpenPeerRepository.GetByNode(node.Id))
-            .Select(x => new ReservedChannelOpenPeer { PeerNodeId = x.PeerNodeId, BudgetPct = x.BudgetPct, FeeRatePpm = x.FeeRatePpm, BaseFeeMsat = x.BaseFeeMsat })
-            .ToList();
-        _reservablePeers = (await NodeRepository.GetAllForSelection())
+        var reservedPeers = await ReservedChannelOpenPeerRepository.GetByNode(node.Id);
+        var reservablePeers = await NodeRepository.GetAllForSelection();
+        // Set together, options first: a row rendered before its peer is among the options
+        // has its peer cleared by the Autocomplete.
+        _reservablePeers = reservablePeers
             .Where(x => x.Id != node.Id)
+            .ToList();
+        _reservedPeers = reservedPeers
+            .Select(x => new ReservedChannelOpenPeer { PeerNodeId = x.PeerNodeId, BudgetPct = x.BudgetPct, FeeRatePpm = x.FeeRatePpm, BaseFeeMsat = x.BaseFeeMsat })
             .ToList();
 
         if (_nodeLiquidityModal != null) await _nodeLiquidityModal.Show();
