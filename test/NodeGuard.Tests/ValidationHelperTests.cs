@@ -16,6 +16,8 @@
  * along with this program.  If not, see http://www.gnu.org/licenses/.
  */
 
+using FluentAssertions;
+using NodeGuard.Data.Models;
 using NodeGuard.Helpers;
 
 namespace NodeGuard.Tests;
@@ -39,6 +41,64 @@ public class ValidationHelperTests
         //Assert
         Assert.Equal(expected, actual);
     }
+
+    private const int Loop = 10;
+    private const int Boltz = 11;
+    private const int OwnNode = 1;
+
+    private static ReservedChannelOpenPeer Reserved(int peerNodeId, int pct = 20, long? feeRatePpm = 500, long? baseFeeMsat = 1_000)
+        => new() { PeerNodeId = peerNodeId, BudgetPct = pct, FeeRatePpm = feeRatePpm, BaseFeeMsat = baseFeeMsat };
+
+    [Fact]
+    public void ValidateReservedChannelOpenPeers_ZeroFees_Pass()
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, feeRatePpm: 0, baseFeeMsat: 0)], OwnNode)
+            .Should().BeNull();
+
+    [Theory]
+    [InlineData(null, 1_000L)]
+    [InlineData(500L, null)]
+    public void ValidateReservedChannelOpenPeers_FeeLeftUnset_Fails(long? feeRatePpm, long? baseFeeMsat)
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, feeRatePpm: feeRatePpm, baseFeeMsat: baseFeeMsat)], OwnNode)
+            .Should().Contain("Set a fee rate and a base fee");
+
+    [Theory]
+    [InlineData(-1L, 1_000L)]
+    [InlineData(500L, -1L)]
+    public void ValidateReservedChannelOpenPeers_NegativeFee_Fails(long? feeRatePpm, long? baseFeeMsat)
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, feeRatePpm: feeRatePpm, baseFeeMsat: baseFeeMsat)], OwnNode)
+            .Should().Contain("can't be negative");
+
+    [Fact]
+    public void ValidateReservedChannelOpenPeers_SharesUpToAHundredPercent_Pass()
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, 60), Reserved(Boltz, 40)], OwnNode)
+            .Should().BeNull();
+
+    [Fact]
+    public void ValidateReservedChannelOpenPeers_NoNodeChosen_Fails()
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(0)], OwnNode)
+            .Should().Contain("Choose a node");
+
+    [Fact]
+    public void ValidateReservedChannelOpenPeers_TheNodeItself_Fails()
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(OwnNode)], OwnNode)
+            .Should().Contain("itself");
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(101)]
+    public void ValidateReservedChannelOpenPeers_ShareOutOfRange_Fails(int pct)
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, pct)], OwnNode)
+            .Should().Contain("between 1 and 100%");
+
+    [Fact]
+    public void ValidateReservedChannelOpenPeers_SharesAboveAHundredPercent_Fail()
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, 60), Reserved(Boltz, 41)], OwnNode)
+            .Should().Contain("101%");
+
+    [Fact]
+    public void ValidateReservedChannelOpenPeers_SamePeerTwice_Fails()
+        => ValidationHelper.ValidateReservedChannelOpenPeers([Reserved(Loop, 10), Reserved(Loop, 10)], OwnNode)
+            .Should().Contain("more than once");
 
 
 

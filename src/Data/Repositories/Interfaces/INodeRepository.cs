@@ -32,6 +32,16 @@ public interface INodeRepository
 
     Task<List<Node>> GetAll();
 
+    /// <summary>
+    /// Names of the known nodes among <paramref name="pubKeys"/>, keyed by pubkey. Unnamed nodes are left out.
+    /// </summary>
+    Task<Dictionary<string, string>> GetNamesByPubKeys(IReadOnlyCollection<string> pubKeys);
+
+    /// <summary>
+    /// Every registered node, managed or not, without its relationships. For node pickers.
+    /// </summary>
+    Task<List<Node>> GetAllForSelection();
+
     Task<List<Node>> GetAllManagedByUser(string userId);
     
     /// <summary>
@@ -51,6 +61,12 @@ public interface INodeRepository
     /// </summary>
     /// <returns>A list of nodes with auto liquidity management enabled</returns>
     Task<List<Node>> GetAllWithAutoLiquidityEnabled();
+
+    /// <summary>
+    /// Nodes eligible for automatic channel opening: enabled, not disabled, and with a funding
+    /// wallet set. Without a wallet nothing could be promoted anyway.
+    /// </summary>
+    Task<List<Node>> GetAllWithAutoChannelOpenEnabled();
 
     Task<(bool, string?)> AddAsync(Node type);
 

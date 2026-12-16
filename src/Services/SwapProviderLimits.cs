@@ -59,6 +59,32 @@ public readonly record struct SwapProviderLimits(long MinSats, long MaxSats, int
         return weighted.Count > 0 ? weighted : [(SwapProvider.Loop, 1)];
     }
 
+    /// <summary>
+    /// The Lightning nodes of the providers <paramref name="node"/> swaps out through (see <see cref="Weighted"/>),
+    /// by pubkey, from LOOP_NODE_PUBKEYS, FORTYSWAP_NODE_PUBKEYS and SPARK_NODE_PUBKEYS.
+    /// </summary>
+    public static IReadOnlyDictionary<string, SwapProvider> NodesSwappedThrough(Node node)
+    {
+        var providerByPubKey = new Dictionary<string, SwapProvider>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (provider, _) in Weighted(node))
+        {
+            foreach (var pubKey in NodePubKeysOf(provider))
+            {
+                providerByPubKey.TryAdd(pubKey, provider);
+            }
+        }
+
+        return providerByPubKey;
+    }
+
+    private static IReadOnlySet<string> NodePubKeysOf(SwapProvider provider) => provider switch
+    {
+        SwapProvider.Loop => Constants.LOOP_NODE_PUBKEYS,
+        SwapProvider.FortySwap => Constants.FORTYSWAP_NODE_PUBKEYS,
+        SwapProvider.Spark => Constants.SPARK_NODE_PUBKEYS,
+        _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "Unknown swap provider")
+    };
+
     /// <summary><paramref name="node"/>'s max routing fee ratio for <paramref name="provider"/>'s swaps.</summary>
     public static decimal MaxRoutingFeeRatioFor(Node node, SwapProvider provider) => provider switch
     {

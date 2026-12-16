@@ -559,6 +559,8 @@ message WithdrawalRequest {
   optional string tx_id = 6;
     // in JSON format
   optional string request_metadata = 7;
+  // Set on an RBF replacement (a fee bump or a cancellation): the request whose transaction it replaces
+  optional int32 bumping_request_id = 8;
 }
 
 message GetWithdrawalsRequestStatusResponse {
