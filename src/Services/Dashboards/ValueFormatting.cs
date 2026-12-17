@@ -220,12 +220,36 @@ public static class GrafanaColors
 
     private static readonly Dictionary<string, string> ByName = new()
     {
-        ["super-light-red"] = "#FF7383", ["light-red"] = "#F2495C", ["red"] = "#E02F44", ["semi-dark-red"] = "#C4162A", ["dark-red"] = "#AD0317",
-        ["super-light-orange"] = "#FFB357", ["light-orange"] = "#FF9830", ["orange"] = "#FF780A", ["semi-dark-orange"] = "#FA6400", ["dark-orange"] = "#E55400",
-        ["super-light-yellow"] = "#FFEE52", ["light-yellow"] = "#FADE2A", ["yellow"] = "#F2CC0C", ["semi-dark-yellow"] = "#E0B400", ["dark-yellow"] = "#CC9D00",
-        ["super-light-green"] = "#96D98D", ["light-green"] = "#73BF69", ["green"] = "#56A64B", ["semi-dark-green"] = "#37872D", ["dark-green"] = "#19730E",
-        ["super-light-blue"] = "#8AB8FF", ["light-blue"] = "#5794F2", ["blue"] = "#3274D9", ["semi-dark-blue"] = "#1F60C4", ["dark-blue"] = "#1250B0",
-        ["super-light-purple"] = "#CA95E5", ["light-purple"] = "#B877D9", ["purple"] = "#A352CC", ["semi-dark-purple"] = "#8F3BB8", ["dark-purple"] = "#7C2EA3",
+        ["super-light-red"] = "#FF7383",
+        ["light-red"] = "#F2495C",
+        ["red"] = "#E02F44",
+        ["semi-dark-red"] = "#C4162A",
+        ["dark-red"] = "#AD0317",
+        ["super-light-orange"] = "#FFB357",
+        ["light-orange"] = "#FF9830",
+        ["orange"] = "#FF780A",
+        ["semi-dark-orange"] = "#FA6400",
+        ["dark-orange"] = "#E55400",
+        ["super-light-yellow"] = "#FFEE52",
+        ["light-yellow"] = "#FADE2A",
+        ["yellow"] = "#F2CC0C",
+        ["semi-dark-yellow"] = "#E0B400",
+        ["dark-yellow"] = "#CC9D00",
+        ["super-light-green"] = "#96D98D",
+        ["light-green"] = "#73BF69",
+        ["green"] = "#56A64B",
+        ["semi-dark-green"] = "#37872D",
+        ["dark-green"] = "#19730E",
+        ["super-light-blue"] = "#8AB8FF",
+        ["light-blue"] = "#5794F2",
+        ["blue"] = "#3274D9",
+        ["semi-dark-blue"] = "#1F60C4",
+        ["dark-blue"] = "#1250B0",
+        ["super-light-purple"] = "#CA95E5",
+        ["light-purple"] = "#B877D9",
+        ["purple"] = "#A352CC",
+        ["semi-dark-purple"] = "#8F3BB8",
+        ["dark-purple"] = "#7C2EA3",
         ["transparent"] = "rgba(255, 255, 255, 0)",
         ["panel-bg"] = PanelBackground,
         ["text"] = TextColor,
@@ -233,10 +257,25 @@ public static class GrafanaColors
 
     private static readonly Dictionary<string, string> NativeColors = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["magenta"] = "#ff00ff", ["fuchsia"] = "#ff00ff", ["white"] = "#ffffff", ["black"] = "#000000", ["gray"] = "#808080",
-        ["grey"] = "#808080", ["silver"] = "#c0c0c0", ["maroon"] = "#800000", ["olive"] = "#808000", ["lime"] = "#00ff00",
-        ["aqua"] = "#00ffff", ["cyan"] = "#00ffff", ["teal"] = "#008080", ["navy"] = "#000080", ["pink"] = "#ffc0cb",
-        ["brown"] = "#a52a2a", ["gold"] = "#ffd700", ["indigo"] = "#4b0082", ["violet"] = "#ee82ee",
+        ["magenta"] = "#ff00ff",
+        ["fuchsia"] = "#ff00ff",
+        ["white"] = "#ffffff",
+        ["black"] = "#000000",
+        ["gray"] = "#808080",
+        ["grey"] = "#808080",
+        ["silver"] = "#c0c0c0",
+        ["maroon"] = "#800000",
+        ["olive"] = "#808000",
+        ["lime"] = "#00ff00",
+        ["aqua"] = "#00ffff",
+        ["cyan"] = "#00ffff",
+        ["teal"] = "#008080",
+        ["navy"] = "#000080",
+        ["pink"] = "#ffc0cb",
+        ["brown"] = "#a52a2a",
+        ["gold"] = "#ffd700",
+        ["indigo"] = "#4b0082",
+        ["violet"] = "#ee82ee",
     };
 
     /// <summary>Grafana's classic palette (light theme names resolved).</summary>
@@ -486,63 +525,63 @@ public static class ValueMappings
             switch (type)
             {
                 case "value":
-                {
-                    var key = value switch
                     {
-                        null => null,
-                        double d => ValueFormatter.JsNumber(d),
-                        bool b => b ? "true" : "false",
-                        _ => value.ToString(),
-                    };
-                    if (key is not null && options[key] is JsonObject result)
-                    {
-                        return (Json.String(result["text"]), Json.String(result["color"]));
-                    }
+                        var key = value switch
+                        {
+                            null => null,
+                            double d => ValueFormatter.JsNumber(d),
+                            bool b => b ? "true" : "false",
+                            _ => value.ToString(),
+                        };
+                        if (key is not null && options[key] is JsonObject result)
+                        {
+                            return (Json.String(result["text"]), Json.String(result["color"]));
+                        }
 
-                    break;
-                }
+                        break;
+                    }
                 case "range":
-                {
-                    if (value is double d &&
-                        (Json.Double(options["from"]) is not { } from || d >= from) &&
-                        (Json.Double(options["to"]) is not { } to || d <= to) &&
-                        options["result"] is JsonObject result)
                     {
-                        return (Json.String(result["text"]), Json.String(result["color"]));
-                    }
+                        if (value is double d &&
+                            (Json.Double(options["from"]) is not { } from || d >= from) &&
+                            (Json.Double(options["to"]) is not { } to || d <= to) &&
+                            options["result"] is JsonObject result)
+                        {
+                            return (Json.String(result["text"]), Json.String(result["color"]));
+                        }
 
-                    break;
-                }
+                        break;
+                    }
                 case "regex":
-                {
-                    var pattern = FieldMatchers.ToJsRegex(Json.String(options["pattern"]));
-                    if (value is string s && pattern is not null && pattern.IsMatch(s) && options["result"] is JsonObject result)
                     {
-                        return (Json.String(result["text"]), Json.String(result["color"]));
-                    }
+                        var pattern = FieldMatchers.ToJsRegex(Json.String(options["pattern"]));
+                        if (value is string s && pattern is not null && pattern.IsMatch(s) && options["result"] is JsonObject result)
+                        {
+                            return (Json.String(result["text"]), Json.String(result["color"]));
+                        }
 
-                    break;
-                }
+                        break;
+                    }
                 case "special":
-                {
-                    var match = Json.String(options["match"]);
-                    var hit = match switch
                     {
-                        "null" => value is null,
-                        "nan" => value is double d && double.IsNaN(d),
-                        "null+nan" => value is null || value is double d2 && double.IsNaN(d2),
-                        "true" => value is true,
-                        "false" => value is false,
-                        "empty" => value is string { Length: 0 },
-                        _ => false,
-                    };
-                    if (hit && options["result"] is JsonObject result)
-                    {
-                        return (Json.String(result["text"]), Json.String(result["color"]));
-                    }
+                        var match = Json.String(options["match"]);
+                        var hit = match switch
+                        {
+                            "null" => value is null,
+                            "nan" => value is double d && double.IsNaN(d),
+                            "null+nan" => value is null || value is double d2 && double.IsNaN(d2),
+                            "true" => value is true,
+                            "false" => value is false,
+                            "empty" => value is string { Length: 0 },
+                            _ => false,
+                        };
+                        if (hit && options["result"] is JsonObject result)
+                        {
+                            return (Json.String(result["text"]), Json.String(result["color"]));
+                        }
 
-                    break;
-                }
+                        break;
+                    }
             }
         }
 

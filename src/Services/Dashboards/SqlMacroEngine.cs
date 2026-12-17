@@ -135,32 +135,32 @@ public static class SqlMacroEngine
                 return $"'{GrafanaTime.FormatRfc3339Nano(context.To)}'";
             case "__timeGroup":
             case "__unixEpochGroup":
-            {
-                if (args.Length < 2)
                 {
-                    throw new DashboardQueryException($"macro {name} needs time column and interval and optional fill value");
-                }
+                    if (args.Length < 2)
+                    {
+                        throw new DashboardQueryException($"macro {name} needs time column and interval and optional fill value");
+                    }
 
-                TimeSpan interval;
-                try
-                {
-                    interval = GrafanaTime.ParseGoInterval(args[1].Trim('\''), context.NowUtc);
-                }
-                catch (FormatException)
-                {
-                    throw new DashboardQueryException($"error parsing interval {args[1]}");
-                }
+                    TimeSpan interval;
+                    try
+                    {
+                        interval = GrafanaTime.ParseGoInterval(args[1].Trim('\''), context.NowUtc);
+                    }
+                    catch (FormatException)
+                    {
+                        throw new DashboardQueryException($"error parsing interval {args[1]}");
+                    }
 
-                if (args.Length == 3)
-                {
-                    fill = SetupFill(interval, args[2]);
-                }
+                    if (args.Length == 3)
+                    {
+                        fill = SetupFill(interval, args[2]);
+                    }
 
-                var seconds = GrafanaTime.FormatGoFloat(interval.TotalSeconds);
-                return name == "__timeGroup"
-                    ? $"floor(extract(epoch from {args[0]})/{seconds})*{seconds}"
-                    : $"floor(({args[0]})/{seconds})*{seconds}";
-            }
+                    var seconds = GrafanaTime.FormatGoFloat(interval.TotalSeconds);
+                    return name == "__timeGroup"
+                        ? $"floor(extract(epoch from {args[0]})/{seconds})*{seconds}"
+                        : $"floor(({args[0]})/{seconds})*{seconds}";
+                }
             case "__timeGroupAlias":
                 return Evaluate("__timeGroup", args, context, ref fill) + " AS \"time\"";
             case "__unixEpochGroupAlias":

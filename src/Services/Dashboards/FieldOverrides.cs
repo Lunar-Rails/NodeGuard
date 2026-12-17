@@ -225,37 +225,37 @@ public static class FieldMatchers
         switch (id)
         {
             case "byName":
-            {
-                var name = Json.String(options) ?? string.Empty;
-                return (field, frame, all) => name == field.Name || name == FieldDisplayNames.Get(field, frame, all);
-            }
+                {
+                    var name = Json.String(options) ?? string.Empty;
+                    return (field, frame, all) => name == field.Name || name == FieldDisplayNames.Get(field, frame, all);
+                }
             case "byNames":
-            {
-                var names = new HashSet<string>(Json.Strings(options?["names"]));
-                var exclude = Json.String(options?["mode"]) == "exclude";
-                return (field, frame, all) =>
                 {
-                    var match = names.Contains(field.Name) || names.Contains(FieldDisplayNames.Get(field, frame, all));
-                    return exclude ? !match : match;
-                };
-            }
+                    var names = new HashSet<string>(Json.Strings(options?["names"]));
+                    var exclude = Json.String(options?["mode"]) == "exclude";
+                    return (field, frame, all) =>
+                    {
+                        var match = names.Contains(field.Name) || names.Contains(FieldDisplayNames.Get(field, frame, all));
+                        return exclude ? !match : match;
+                    };
+                }
             case "byRegexp":
-            {
-                var regex = ToJsRegex(Json.String(options));
-                return (field, frame, all) => regex is not null && regex.IsMatch(FieldDisplayNames.Get(field, frame, all));
-            }
-            case "byType":
-            {
-                var type = Json.String(options);
-                return (field, _, _) => type switch
                 {
-                    "number" => field.Type == DataFieldType.Number,
-                    "string" => field.Type == DataFieldType.String,
-                    "time" => field.Type == DataFieldType.Time,
-                    "boolean" => field.Type == DataFieldType.Boolean,
-                    _ => false,
-                };
-            }
+                    var regex = ToJsRegex(Json.String(options));
+                    return (field, frame, all) => regex is not null && regex.IsMatch(FieldDisplayNames.Get(field, frame, all));
+                }
+            case "byType":
+                {
+                    var type = Json.String(options);
+                    return (field, _, _) => type switch
+                    {
+                        "number" => field.Type == DataFieldType.Number,
+                        "string" => field.Type == DataFieldType.String,
+                        "time" => field.Type == DataFieldType.Time,
+                        "boolean" => field.Type == DataFieldType.Boolean,
+                        _ => false,
+                    };
+                }
             case "numeric":
                 return (field, _, _) => field.Type == DataFieldType.Number;
             default:

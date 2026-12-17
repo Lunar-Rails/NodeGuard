@@ -31,9 +31,19 @@ public static class FieldReducers
 
     public static readonly IReadOnlyDictionary<string, string> DisplayNames = new Dictionary<string, string>
     {
-        ["lastNotNull"] = "Last *", ["last"] = "Last", ["firstNotNull"] = "First *", ["first"] = "First", ["sum"] = "Total",
-        ["mean"] = "Mean", ["max"] = "Max", ["min"] = "Min", ["count"] = "Count", ["range"] = "Range", ["diff"] = "Difference",
-        ["delta"] = "Delta", ["nonNullCount"] = "Count",
+        ["lastNotNull"] = "Last *",
+        ["last"] = "Last",
+        ["firstNotNull"] = "First *",
+        ["first"] = "First",
+        ["sum"] = "Total",
+        ["mean"] = "Mean",
+        ["max"] = "Max",
+        ["min"] = "Min",
+        ["count"] = "Count",
+        ["range"] = "Range",
+        ["diff"] = "Difference",
+        ["delta"] = "Delta",
+        ["nonNullCount"] = "Count",
     };
 
     /// <summary>doStandardCalcs (nulls ignored, Grafana's default nullValueMode).</summary>

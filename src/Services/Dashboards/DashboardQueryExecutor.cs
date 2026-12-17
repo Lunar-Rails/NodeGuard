@@ -97,10 +97,10 @@ public sealed class DashboardQueryExecutor : IDashboardQueryExecutor, IAsyncDisp
 
             var result = new RawSqlResult();
             await using (var command = new NpgsqlCommand(sql, connection, transaction)
-                         {
-                             AllResultTypesAreUnknown = true,
-                             CommandTimeout = _timeoutSeconds + 15,
-                         })
+            {
+                AllResultTypesAreUnknown = true,
+                CommandTimeout = _timeoutSeconds + 15,
+            })
             await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
             {
                 var first = true;
