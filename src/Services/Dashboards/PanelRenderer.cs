@@ -741,6 +741,14 @@ public static class PanelRenderer
         if (all.Count == 0) return new NoDataView();
         var names = AutoNames(all.Select(s => s.Name).ToList());
         var paletteIndex = 0;
+        // scatter.ts getGlobalRanges: one size range over every series' size field.
+        var sizeValues = all.Where(s => s.Size is not null)
+            .SelectMany(s => Enumerable.Range(0, s.Size!.Values.Count).Select(row => s.Size!.NumberAt(row)))
+            .OfType<double>()
+            .ToList();
+        var sizeLo = sizeValues.Count > 0 ? sizeValues.Min() : double.PositiveInfinity;
+        var sizeHi = sizeValues.Count > 0 ? sizeValues.Max() : double.NegativeInfinity;
+
         var series = new JsonArray();
         var legendItems = new List<LegendItemView>();
         for (var i = 0; i < all.Count; i++)
@@ -754,17 +762,20 @@ public static class PanelRenderer
             var fixedSize = s.Y.Config.GetDouble("custom.pointSize.fixed") ?? 5;
             var sizeMin = s.Size?.Config.GetDouble("custom.pointSize.min") ?? 5;
             var sizeMax = s.Size?.Config.GetDouble("custom.pointSize.max") ?? 100;
-            var sizeRange = s.Size is null ? default : FieldReducers.MinMax(s.Size);
             var data = new JsonArray();
             for (var row = 0; row < s.Frame.Length; row++)
             {
                 if (s.X.NumberAt(row) is not { } xv && s.X.Values[row] is not DateTime) continue;
                 if (s.Y.NumberAt(row) is not { } yv || double.IsNaN(yv)) continue;
                 var xValue = s.X.Values[row] is DateTime t ? Ms(t) : s.X.NumberAt(row)!.Value;
-                double symbolSize = fixedSize;
-                if (s.Size?.NumberAt(row) is { } sz && sizeRange.Min is { } lo && sizeRange.Max is { } hi)
+                var symbolSize = fixedSize;
+                if (s.Size is not null)
                 {
-                    symbolSize = hi > lo ? sizeMin + (sz - lo) / (hi - lo) * (sizeMax - sizeMin) : sizeMin;
+                    // Area scales with the value (quadratic). A null counts as 0, and a range of one value gives NaN,
+                    // which Grafana's canvas does not draw; both as in Grafana.
+                    var pct = ((s.Size.NumberAt(row) ?? 0) - sizeLo) / (sizeHi - sizeLo);
+                    var diameter = Math.Sqrt(sizeMin * sizeMin + pct * (sizeMax * sizeMax - sizeMin * sizeMin));
+                    symbolSize = double.IsFinite(diameter) ? diameter : 0;
                 }
 
                 data.Add(new JsonObject

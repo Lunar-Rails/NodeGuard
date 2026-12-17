@@ -131,8 +131,13 @@ function applyDirectives(node, ng) {
     }
     if (isAxis) {
         if (ng.centeredZero) {
-            node.min = (e) => -Math.max(Math.abs(e.min), Math.abs(e.max));
-            node.max = (e) => Math.max(Math.abs(e.min), Math.abs(e.max));
+            // Only around the data's own range: a configured min/max wins, as in Grafana. Without data, ±1.
+            const bound = (e) => {
+                const m = Math.max(Math.abs(e.min), Math.abs(e.max));
+                return Number.isFinite(m) && m > 0 ? m : 1;
+            };
+            if (node.min === undefined) node.min = (e) => -bound(e);
+            if (node.max === undefined) node.max = (e) => bound(e);
         }
         if (ng.softMin !== null && ng.softMin !== undefined && node.min === undefined) {
             node.min = (e) => Math.min(e.min, ng.softMin);
