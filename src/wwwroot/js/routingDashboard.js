@@ -209,15 +209,35 @@ export function disposeChart(element) {
 
 let panelObserver;
 let visibilityHandler;
+const dwellTimers = new Map();
+
+// A panel counts as on screen once it has stayed within 200 px of the viewport for this long, so scrolling
+// past panels runs no queries for them. Leaving is reported at once (the page cancels a query still running).
+const DWELL_MS = 250;
+
+function clearDwellTimers() {
+    dwellTimers.forEach((timer) => clearTimeout(timer));
+    dwellTimers.clear();
+}
 
 export function observePanels(dotnetRef, container) {
     panelObserver?.disconnect();
+    clearDwellTimers();
     panelObserver = new IntersectionObserver(
         (entries) => {
             for (const entry of entries) {
                 const id = Number(entry.target.dataset.panelId);
                 const width = Math.round(entry.boundingClientRect.width);
-                dotnetRef.invokeMethodAsync('OnPanelVisibility', id, entry.isIntersecting, width);
+                clearTimeout(dwellTimers.get(id));
+                dwellTimers.delete(id);
+                if (entry.isIntersecting) {
+                    dwellTimers.set(id, setTimeout(() => {
+                        dwellTimers.delete(id);
+                        dotnetRef.invokeMethodAsync('OnPanelVisibility', id, true, width);
+                    }, DWELL_MS));
+                } else {
+                    dotnetRef.invokeMethodAsync('OnPanelVisibility', id, false, width);
+                }
             }
         },
         { rootMargin: '200px 0px' },
@@ -242,6 +262,7 @@ export function browserInfo() {
 export function dispose() {
     panelObserver?.disconnect();
     panelObserver = undefined;
+    clearDwellTimers();
     if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
     visibilityHandler = undefined;
 }

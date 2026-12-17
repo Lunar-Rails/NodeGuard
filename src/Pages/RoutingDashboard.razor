@@ -242,6 +242,12 @@
             {
                 StartLoad(state);
             }
+            else if (!visible && state.Status == PanelStatus.Loading)
+            {
+                // Scrolled away before its result arrived: stop the query; it runs again once the panel is back on screen.
+                state.Cancellation?.Cancel();
+                state.Generation = -1;
+            }
         });
     }
 
