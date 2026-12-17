@@ -151,7 +151,7 @@ public class TemplateVariablesTests
             TemplateVariableDefinition.Parse(JsonNode.Parse("""{"name":"node","type":"query","multi":true,"includeAll":true,"current":{"value":["$__all"]},"query":{"rawSql":"SELECT 1","meta":{"textField":"Name","valueField":"PubKey"}}}""")!.AsObject()),
             TemplateVariableDefinition.Parse(JsonNode.Parse("""{"name":"applySwapCosts","type":"custom","query":"Yes : 1, No : 0","current":{"value":"1"}}""")!.AsObject()),
             TemplateVariableDefinition.Parse(JsonNode.Parse("""{"name":"aprWindow","type":"custom","query":"Day : day, Week : week","current":{"value":"day"}}""")!.AsObject()),
-            TemplateVariableDefinition.Parse(JsonNode.Parse("""{"name":"flowMinSats","type":"textbox","query":"10000000","current":{"value":"10000000"}}""")!.AsObject()),
+            TemplateVariableDefinition.Parse(JsonNode.Parse("""{"name":"flowMinBtc","type":"textbox","query":"0.1","current":{"value":"0.1"}}""")!.AsObject()),
         };
         var values = new TemplateVariableValues(definitions);
         values.SetQueryOptions("node", new[] { new VariableOption("alice", "pk_a"), new VariableOption("bob", "pk_b'x"), new VariableOption("carol", "pk_c") });
@@ -169,8 +169,8 @@ public class TemplateVariablesTests
     public void InterpolateSql_UsesPostgresQuoting()
     {
         var values = Variables();
-        values.InterpolateSql("WHERE k IN ($node) AND $applySwapCosts = 1 AND w = '$aprWindow' AND v >= $flowMinSats AND $__timeFilter(t)")
-            .Should().Be("WHERE k IN ('pk_a','pk_b''x','pk_c') AND 1 = 1 AND w = 'day' AND v >= 10000000 AND $__timeFilter(t)");
+        values.InterpolateSql("WHERE k IN ($node) AND $applySwapCosts = 1 AND w = '$aprWindow' AND v >= $flowMinBtc * 100000000 AND $__timeFilter(t)")
+            .Should().Be("WHERE k IN ('pk_a','pk_b''x','pk_c') AND 1 = 1 AND w = 'day' AND v >= 0.1 * 100000000 AND $__timeFilter(t)");
 
         values.TrySelect("node", new[] { "pk_c" }).Should().BeTrue();
         values.InterpolateSql("IN ($node)").Should().Be("IN ('pk_c')");
@@ -181,10 +181,10 @@ public class TemplateVariablesTests
     {
         var values = Variables();
         values.TrySelect("applySwapCosts", new[] { "1; DROP TABLE x" }).Should().BeFalse();
-        values.TrySelect("flowMinSats", new[] { "1 OR 1=1" }).Should().BeFalse();
+        values.TrySelect("flowMinBtc", new[] { "1 OR 1=1" }).Should().BeFalse();
         values.TrySelect("node", new[] { "unknown" }).Should().BeFalse();
-        values.TrySelect("flowMinSats", new[] { "250000" }).Should().BeTrue();
-        values.InterpolateSql("$flowMinSats").Should().Be("250000");
+        values.TrySelect("flowMinBtc", new[] { "0.25" }).Should().BeTrue();
+        values.InterpolateSql("$flowMinBtc").Should().Be("0.25");
     }
 
     [Fact]
