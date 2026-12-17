@@ -29,6 +29,7 @@ using NodeGuard.Data.Repositories;
 using NodeGuard.Data.Repositories.Interfaces;
 using NodeGuard.Jobs;
 using NodeGuard.Services;
+using NodeGuard.Services.Dashboards;
 using NodeGuard.Services.Spark;
 using Amazon.Runtime;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -181,6 +182,11 @@ namespace NodeGuard
             builder.Services.AddTransient<IRebalanceService, RebalanceService>();
             builder.Services.AddTransient<IRoutingEngineSnapshotService, RoutingEngineSnapshotService>();
             builder.Services.AddScoped<IAuditService, AuditService>();
+
+            // In-app routing dashboard (renders docker/grafana/provisioning/dashboards/routing.json)
+            builder.Services.AddSingleton<DashboardDefinitionProvider>();
+            builder.Services.AddSingleton<IDashboardQueryExecutor>(_ => new DashboardQueryExecutor());
+            builder.Services.AddSingleton<RoutingDashboardService>();
 
             //DbContext
             var dataSourceBuilder = new NpgsqlDataSourceBuilder(Constants.POSTGRES_CONNECTIONSTRING);
@@ -550,6 +556,7 @@ namespace NodeGuard
                         .AddAspNetCoreInstrumentation()
                         .AddRuntimeInstrumentation()
                         .AddMeter(SparkGuardrails.MeterName)
+                        .AddMeter(RoutingDashboardTelemetry.Name)
                         .AddOtlpExporter(options =>
                         {
                             options.Protocol = OtlpExportProtocol.Grpc;
@@ -561,6 +568,7 @@ namespace NodeGuard
                         .SetResourceBuilder(ResourceBuilder.CreateEmpty().AddEnvironmentVariableDetector())
                         // Add tracing of the AspNetCore instrumentation library
                         .AddAspNetCoreInstrumentation()
+                        .AddSource(RoutingDashboardTelemetry.Name)
                         .AddOtlpExporter(options =>
                         {
                             options.Protocol = OtlpExportProtocol.Grpc;

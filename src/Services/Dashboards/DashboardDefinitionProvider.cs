@@ -1,0 +1,188 @@
+/*
+ * NodeGuard
+ * Copyright (C) 2023  Elenpay
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see http://www.gnu.org/licenses/.
+ *
+ */
+
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace NodeGuard.Services.Dashboards;
+
+/// <summary>
+/// Loads the Grafana dashboards embedded in the assembly. The routing dashboard is
+/// docker/grafana/provisioning/dashboards/routing.json — the same file local Grafana provisions — so the
+/// in-app view and Grafana never drift apart.
+/// </summary>
+public sealed class DashboardDefinitionProvider
+{
+    public const string RoutingResourceName = "NodeGuard.Dashboards.routing.json";
+
+    private static readonly Regex MacroUse = new(@"\$(__[A-Za-z]+)\(", RegexOptions.Compiled);
+    private static readonly Regex VariableUse = new(@"\$(\w+)|\$\{(\w+)", RegexOptions.Compiled);
+
+    private static readonly HashSet<string> SupportedMacros = new()
+    {
+        "__time", "__timeEpoch", "__timeFilter", "__timeFrom", "__timeTo", "__timeGroup", "__timeGroupAlias", "__unixEpochFilter",
+        "__unixEpochNanoFilter", "__unixEpochNanoFrom", "__unixEpochNanoTo", "__unixEpochGroup", "__unixEpochGroupAlias",
+        "__unixEpochFrom", "__unixEpochTo",
+    };
+
+    private static readonly HashSet<string> SupportedOverrideProperties = new()
+    {
+        "color", "unit", "decimals", "min", "max", "displayName", "mappings", "thresholds", "noValue", "links",
+        "custom.drawStyle", "custom.lineWidth", "custom.fillOpacity", "custom.axisPlacement", "custom.axisLabel", "custom.lineStyle",
+        "custom.showPoints", "custom.pointSize", "custom.lineInterpolation", "custom.spanNulls", "custom.axisSoftMin",
+        "custom.axisSoftMax", "custom.scaleDistribution", "custom.gradientMode", "custom.cellOptions", "custom.hideFrom",
+        "custom.stacking", "custom.barAlignment", "custom.barWidthFactor", "custom.axisCenteredZero", "custom.axisGridShow",
+        "custom.thresholdsStyle", "custom.hidden", "custom.align", "custom.width",
+    };
+
+    private static readonly HashSet<string> SupportedCellTypes = new() { "auto", "color-text", "color-background", "color-background-solid" };
+
+    private readonly Lazy<GrafanaDashboard> _routing = new(() => LoadEmbedded(RoutingResourceName));
+
+    public GrafanaDashboard Routing => _routing.Value;
+
+    public static GrafanaDashboard LoadEmbedded(string resourceName)
+    {
+        using var stream = typeof(DashboardDefinitionProvider).Assembly.GetManifestResourceStream(resourceName)
+                           ?? throw new InvalidOperationException($"Embedded dashboard '{resourceName}' not found");
+        var root = JsonNode.Parse(stream) ?? throw new InvalidOperationException($"Embedded dashboard '{resourceName}' is empty");
+        return GrafanaDashboard.Parse(root);
+    }
+
+    /// <summary>
+    /// Every Grafana feature the dashboard uses that the in-app renderer does not implement. Empty means the
+    /// dashboard renders completely; the unit tests fail otherwise.
+    /// </summary>
+    public static IReadOnlyList<string> FindUnsupportedFeatures(GrafanaDashboard dashboard)
+    {
+        var problems = new List<string>();
+        var variableNames = dashboard.Variables.Select(v => v.Name).ToHashSet();
+        foreach (var variable in dashboard.Variables)
+        {
+            if (!variable.IsSupported && variable.Type != "datasource")
+            {
+                problems.Add($"variable '{variable.Name}': type '{variable.Type}'");
+            }
+        }
+
+        foreach (var panel in dashboard.Panels)
+        {
+            var where = $"panel {panel.Id} '{panel.Title}'";
+            if (!PanelRenderer.SupportedPanelTypes.Contains(panel.Type))
+            {
+                problems.Add($"{where}: panel type '{panel.Type}'");
+            }
+
+            if (panel.Type == "row") continue;
+
+            foreach (var target in panel.Targets)
+            {
+                if (target.IsExpression)
+                {
+                    if (target.ExpressionType != "math") problems.Add($"{where}: expression type '{target.ExpressionType}'");
+                    continue;
+                }
+
+                if (target.RawSql is null)
+                {
+                    problems.Add($"{where}: target {target.RefId} has no raw SQL");
+                    continue;
+                }
+
+                if (target.Format is not ("table" or "time_series")) problems.Add($"{where}: target format '{target.Format}'");
+                foreach (Match macro in MacroUse.Matches(target.RawSql))
+                {
+                    if (!SupportedMacros.Contains(macro.Groups[1].Value)) problems.Add($"{where}: macro ${macro.Groups[1].Value}");
+                }
+
+                foreach (Match use in VariableUse.Matches(target.RawSql))
+                {
+                    var name = use.Groups[1].Success ? use.Groups[1].Value : use.Groups[2].Value;
+                    if (name.StartsWith("__", StringComparison.Ordinal)) continue;
+                    if (!variableNames.Contains(name)) problems.Add($"{where}: unknown variable ${name}");
+                }
+            }
+
+            foreach (var transformation in panel.Transformations)
+            {
+                if (!Transformations.Supported.Contains(transformation.Id))
+                {
+                    problems.Add($"{where}: transformation '{transformation.Id}'");
+                }
+                else if (transformation.Id == "calculateField" && Json.String(transformation.Options["mode"]) != "binary")
+                {
+                    problems.Add($"{where}: calculateField mode '{Json.String(transformation.Options["mode"])}'");
+                }
+            }
+
+            CheckFieldConfig(where, new FieldConfig((JsonObject)panel.FieldConfigDefaults.DeepClone()), problems);
+            foreach (var rule in panel.Overrides.OfType<JsonObject>())
+            {
+                var matcherId = Json.String(rule["matcher"]?["id"]);
+                if (matcherId is null || !FieldMatchers.SupportedIds.Contains(matcherId))
+                {
+                    problems.Add($"{where}: override matcher '{matcherId}'");
+                }
+
+                var overrideConfig = new FieldConfig();
+                foreach (var property in (rule["properties"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+                {
+                    var id = Json.String(property["id"]) ?? string.Empty;
+                    if (!SupportedOverrideProperties.Contains(id)) problems.Add($"{where}: override property '{id}'");
+                    if (property["value"] is { } value) overrideConfig.Set(id, value);
+                }
+
+                CheckFieldConfig(where, overrideConfig, problems);
+            }
+
+            var calcs = Json.Strings(panel.Options["reduceOptions"]?["calcs"])
+                .Concat(Json.Strings(panel.Options["legend"]?["calcs"]))
+                .Concat(Json.Strings(panel.Options["footer"]?["reducer"]));
+            foreach (var calc in calcs)
+            {
+                if (!FieldReducers.Supported.Contains(calc)) problems.Add($"{where}: reducer '{calc}'");
+            }
+        }
+
+        return problems;
+    }
+
+    private static void CheckFieldConfig(string where, FieldConfig config, List<string> problems)
+    {
+        if (config.Unit is { Length: > 0 } unit && !ValueFormatter.SupportedUnits.Contains(unit))
+        {
+            problems.Add($"{where}: unit '{unit}'");
+        }
+
+        if (config.ColorMode is { } mode && mode is not ("thresholds" or "fixed" or "palette-classic") && !GrafanaColors.IsContinuous(mode))
+        {
+            problems.Add($"{where}: color mode '{mode}'");
+        }
+
+        if (config.GetString("custom.cellOptions.type") is { } cellType && !SupportedCellTypes.Contains(cellType))
+        {
+            problems.Add($"{where}: table cell type '{cellType}'");
+        }
+
+        if (config.GetString("custom.stacking.mode") is "percent")
+        {
+            problems.Add($"{where}: percent stacking");
+        }
+    }
+}
