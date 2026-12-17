@@ -1,0 +1,69 @@
+.rd-table-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    border-radius: 6px;
+}
+
+.rd-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.rd-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #faf9fe;
+    color: #5b5870;
+    font-weight: 600;
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid #e6e3f0;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+}
+
+.rd-table th .arrow {
+    font-size: 9px;
+    margin-left: 4px;
+}
+
+.rd-table td {
+    padding: 0 8px;
+    height: 28px;
+    border-bottom: 1px solid #f1eff7;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 420px;
+}
+
+.rd-table.cell-md td {
+    height: 34px;
+}
+
+.rd-table.cell-lg td {
+    height: 40px;
+}
+
+.rd-table .num {
+    text-align: right;
+}
+
+.rd-table tfoot td {
+    position: sticky;
+    bottom: 0;
+    background: #faf9fe;
+    font-weight: 600;
+    border-top: 1px solid #e6e3f0;
+    border-bottom: 0;
+}
+
+.rd-table tbody tr:hover td {
+    filter: brightness(.97);
+}

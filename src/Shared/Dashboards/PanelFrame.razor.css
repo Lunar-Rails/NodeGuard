@@ -1,0 +1,323 @@
+.rd-panel {
+    position: relative;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: #fff;
+    border: 1px solid #e6e3f0;
+    border-radius: 10px;
+    box-shadow: 0 1px 2px rgba(36, 41, 46, .04);
+    overflow: hidden;
+}
+
+.rd-panel.is-off {
+    background: #fbfaff;
+    border-style: dashed;
+}
+
+.rd-panel.is-error {
+    border-color: #f2b8bf;
+}
+
+.rd-panel-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 8px 0 12px;
+    flex: none;
+}
+
+.rd-panel-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    font-weight: 600;
+    color: #24292e;
+}
+
+.rd-info {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 1px solid #bdb9cf;
+    color: #7a7789;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 13px;
+    text-align: center;
+    cursor: help;
+}
+
+.rd-badge {
+    flex: none;
+    max-width: 50%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #f3f2f8;
+    color: #5b5870;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.rd-badge.fast {
+    background: #e9f6e6;
+    color: #2b6e22;
+}
+
+.rd-badge.medium {
+    background: #fdf5d8;
+    color: #8a6a00;
+}
+
+.rd-badge.slow {
+    background: #fde7ea;
+    color: #a4192a;
+}
+
+.rd-icon {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #7a7789;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.rd-icon:hover,
+.rd-icon.on {
+    background: #efecfe;
+    color: #6145F1;
+}
+
+.rd-switch {
+    position: relative;
+    flex: none;
+    width: 28px;
+    height: 16px;
+    margin: 0 0 0 2px;
+    cursor: pointer;
+}
+
+.rd-switch input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+    margin: 0;
+    cursor: pointer;
+}
+
+.rd-switch span {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: #d6d3e3;
+    transition: background .15s;
+    pointer-events: none;
+}
+
+.rd-switch span::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform .15s;
+}
+
+.rd-switch input:checked + span {
+    background: #6145F1;
+}
+
+.rd-switch input:checked + span::after {
+    transform: translateX(12px);
+}
+
+.rd-panel-body {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0 8px 8px;
+}
+
+.rd-placeholder,
+.rd-skeleton,
+.rd-nodata {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: #7a7789;
+    font-size: 12px;
+    text-align: center;
+}
+
+.rd-placeholder p {
+    margin: 0;
+}
+
+.rd-skeleton {
+    flex-direction: row;
+    border-radius: 8px;
+    background: linear-gradient(90deg, #f7f6fb 0%, #efedf6 50%, #f7f6fb 100%);
+    background-size: 200% 100%;
+    animation: rd-shimmer 1.4s linear infinite;
+}
+
+@keyframes rd-shimmer {
+    from {
+        background-position: 200% 0;
+    }
+
+    to {
+        background-position: -200% 0;
+    }
+}
+
+.rd-enable {
+    padding: 4px 14px;
+    border-radius: 8px;
+    border: 1px solid #6145F1;
+    background: #fff;
+    color: #6145F1;
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.rd-error {
+    flex: none;
+    margin-bottom: 6px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #fde7ea;
+    color: #a4192a;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rd-error-text {
+    color: #a4192a;
+    font-size: 11px;
+    margin: 2px 0;
+}
+
+.rd-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    padding: 4px 10px;
+    pointer-events: none;
+}
+
+.rd-spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid #d9d4fb;
+    border-top-color: #6145F1;
+    border-radius: 50%;
+    animation: rd-spin .8s linear infinite;
+}
+
+@keyframes rd-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.rd-inspect {
+    flex: 1;
+    overflow: auto;
+    font-size: 11px;
+}
+
+.rd-inspect-times {
+    color: #5b5870;
+    margin-bottom: 6px;
+}
+
+.rd-inspect-ref {
+    font-weight: 600;
+    color: #24292e;
+}
+
+.rd-inspect pre {
+    margin: 4px 0 10px;
+    padding: 8px;
+    max-height: 260px;
+    overflow: auto;
+    background: #f7f6fb;
+    border-radius: 6px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 11px;
+}
+
+/* Like Grafana's panel header: actions appear on hover, and narrow panels keep the title readable. */
+.rd-panel-header .rd-icon {
+    opacity: 0;
+    transition: opacity .12s;
+}
+
+.rd-panel:hover .rd-panel-header .rd-icon,
+.rd-panel-header .rd-icon.on,
+.rd-panel-header .rd-icon:focus-visible {
+    opacity: 1;
+}
+
+@container (max-width: 420px) {
+    .rd-badge {
+        display: none;
+    }
+
+    .rd-panel:hover .rd-badge {
+        display: inline-block;
+        position: absolute;
+        right: 8px;
+        top: 34px;
+        z-index: 2;
+        max-width: calc(100% - 16px);
+    }
+
+    .rd-panel-header .rd-icon,
+    .rd-panel-header .rd-info {
+        display: none;
+    }
+
+    .rd-panel:hover .rd-panel-header .rd-icon {
+        display: inline-block;
+    }
+
+    .rd-switch {
+        opacity: 0;
+    }
+
+    .rd-panel:hover .rd-switch,
+    .rd-panel.is-off .rd-switch {
+        opacity: 1;
+    }
+}

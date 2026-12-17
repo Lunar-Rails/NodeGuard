@@ -1,0 +1,37 @@
+.rd-gauges {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 8px;
+}
+
+.rd-gauge {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.rd-gauge svg {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+
+.rd-gauge .track {
+    stroke: #eeecf5;
+    fill: none;
+}
+
+.rd-gauge .value {
+    font-size: 26px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.rd-gauge-title {
+    font-size: 12px;
+    color: #5b5870;
+}

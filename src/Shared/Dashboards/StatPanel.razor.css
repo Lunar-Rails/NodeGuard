@@ -1,0 +1,52 @@
+.rd-stat {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.rd-stat.vertical {
+    flex-direction: column;
+    flex-wrap: nowrap;
+}
+
+.rd-stat-item {
+    flex: 1 1 0;
+    min-width: 120px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 4px 8px;
+    border-radius: 8px;
+    container-type: size;
+    overflow: hidden;
+}
+
+.rd-stat.vertical .rd-stat-item {
+    min-width: 0;
+}
+
+.rd-stat-title {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: clamp(11px, 14cqh, 15px);
+    font-weight: 500;
+    color: #5b5870;
+    margin-bottom: 2px;
+}
+
+.rd-stat-value {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    font-size: clamp(14px, min(36cqh, 11cqw), 44px);
+}

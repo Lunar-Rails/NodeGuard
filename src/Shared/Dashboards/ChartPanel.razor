@@ -1,0 +1,112 @@
+@using NodeGuard.Services.Dashboards
+@implements IAsyncDisposable
+
+<div class="rd-chart-wrap legend-@(View.Legend?.Placement ?? "none")">
+    <div class="rd-chart" @ref="_element"></div>
+    @if (View.Legend is { } legend)
+    {
+        if (legend.AsTable)
+        {
+            <div class="rd-legend-table">
+                <table>
+                    <thead>
+                    <tr>
+                        <th></th>
+                        @foreach (var column in legend.Columns)
+                        {
+                            <th class="num">@column</th>
+                        }
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var item in legend.Items)
+                    {
+                        <tr class="@(_hidden.Contains(item.Name) ? "hidden" : null)" @onclick="() => Toggle(item.Name)">
+                            <td><span class="swatch" style="background:@item.Color"></span>@item.Name</td>
+                            @foreach (var value in item.Values)
+                            {
+                                <td class="num">@value</td>
+                            }
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <div class="rd-legend-list">
+                @foreach (var item in legend.Items)
+                {
+                    <button class="@(_hidden.Contains(item.Name) ? "hidden" : null)" @onclick="() => Toggle(item.Name)">
+                        <span class="swatch" style="background:@item.Color"></span>@item.Name
+                    </button>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ChartView View { get; set; } = default!;
+    [Parameter] public Microsoft.JSInterop.IJSObjectReference? Module { get; set; }
+    [Parameter] public int Version { get; set; }
+    [Parameter] public string? Group { get; set; }
+    [Parameter] public EventCallback<double> OnRendered { get; set; }
+
+    private ElementReference _element;
+    private int _renderedVersion = -1;
+    private int _legendVersion = -1;
+    private readonly HashSet<string> _hidden = new();
+
+    protected override void OnParametersSet()
+    {
+        if (_legendVersion == Version) return;
+        _legendVersion = Version;
+        _hidden.Clear();
+        foreach (var item in View.Legend?.Items ?? Array.Empty<LegendItemView>())
+        {
+            if (item.Hidden) _hidden.Add(item.Name);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Module is null || _renderedVersion == Version) return;
+        _renderedVersion = Version;
+        try
+        {
+            var ms = await Module.InvokeAsync<double>("renderChart", _element, View.OptionJson, Group);
+            await OnRendered.InvokeAsync(ms);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private async Task Toggle(string name)
+    {
+        if (Module is null) return;
+        try
+        {
+            var visible = await Module.InvokeAsync<bool>("toggleSeries", _element, name);
+            if (visible) _hidden.Remove(name);
+            else _hidden.Add(name);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Module is null) return;
+        try
+        {
+            await Module.InvokeVoidAsync("disposeChart", _element);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}

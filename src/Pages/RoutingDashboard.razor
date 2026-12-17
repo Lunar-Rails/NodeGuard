@@ -1,0 +1,603 @@
+@page "/routing-dashboard"
+@using System.Globalization
+@using NodeGuard.Services.Dashboards
+@using NodeGuard.Shared.Dashboards
+@attribute [Authorize(Roles = "Superadmin,NodeManager,FinanceManager")]
+@implements IAsyncDisposable
+@inject RoutingDashboardService DashboardService
+@inject ILocalStorageService LocalStorage
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+@inject ILogger<RoutingDashboard> Logger
+
+<PageTitle>Routing dashboard</PageTitle>
+
+<div class="rd">
+    <header class="rd-header">
+        <div class="rd-heading">
+            <h3>@_dashboard.Title</h3>
+            <span class="rd-summary">@Summary</span>
+        </div>
+        <DashboardToolbar Dashboard="_dashboard"
+                          Variables="_variables"
+                          RawFrom="@_rawFrom"
+                          RawTo="@_rawTo"
+                          TimeZone="_timeZone"
+                          Preset="@_browserState.Preset"
+                          AutoRefresh="_autoRefreshInterval"
+                          AutoRefreshUntil="AutoRefreshUntil"
+                          OnTimeRangeChanged="OnTimeRangeChanged"
+                          OnVariableChanged="OnVariableChanged"
+                          OnRefresh="() => Reload()"
+                          OnAutoRefreshChanged="SetAutoRefresh"
+                          OnPresetChanged="ApplyPreset"
+                          OnTogglePerformance="() => _showPerformance = !_showPerformance" />
+    </header>
+
+    @if (_notice is not null)
+    {
+        <div class="rd-notice">
+            <span>@_notice</span>
+            <button class="rd-link" @onclick="() => _notice = null">Dismiss</button>
+        </div>
+    }
+
+    @if (_showPerformance)
+    {
+        <PerformanceDrawer States="_states.Values.ToList()"
+                           OnToggle="t => TogglePanel(t.PanelId, t.Enabled)"
+                           OnDisableSlowerThan="DisableSlowerThan"
+                           OnEnableAll="() => ApplyPreset(FullPreset)"
+                           OnResetLite="() => ApplyPreset(LitePreset)"
+                           OnClose="() => _showPerformance = false" />
+    }
+
+    <div class="rd-grid" @ref="_grid">
+        @foreach (var panel in _dashboard.Panels)
+        {
+            var grid = _dashboard.Layout.TryGetValue(panel.Id, out var compacted) ? compacted : panel.GridPos;
+            var style = $"grid-column: {grid.X + 1} / span {Math.Max(1, grid.W)}; grid-row: {grid.Y + 1} / span {Math.Max(1, grid.H)};";
+            if (panel.Type == "row")
+            {
+                <div class="rd-row" style="@style">@_variables.InterpolateText(panel.Title)</div>
+            }
+            else if (_states.TryGetValue(panel.Id, out var state))
+            {
+                <PanelFrame @key="panel.Id"
+                            State="state"
+                            Title="@_variables.InterpolateText(panel.Title)"
+                            Style="@style"
+                            Module="_module"
+                            ChartGroup="@(_dashboard.GraphTooltip > 0 ? "rd-time" : null)"
+                            OnToggle="enabled => TogglePanel(panel.Id, enabled)"
+                            OnRefresh="() => StartLoad(state)"
+                            OnRendered="ms => state.RenderMs = ms" />
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private const string LitePreset = "lite";
+    private const string FullPreset = "full";
+    private const string CustomPreset = "custom";
+
+    private GrafanaDashboard _dashboard = default!;
+    private TemplateVariableValues _variables = default!;
+    private TemplateVariableValues _variablesSnapshot = default!;
+    private readonly Dictionary<int, PanelUiState> _states = new();
+    private DashboardTimeRange _range = default!;
+    private string _rawFrom = "now-24h";
+    private string _rawTo = "now";
+    private bool _urlHadState;
+    private int _generation;
+    private DisplayContext _display = DisplayContext.Default;
+    private TimeZoneInfo _timeZone = TimeZoneInfo.Utc;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<RoutingDashboard>? _self;
+    private ElementReference _grid;
+    private readonly CancellationTokenSource _pageCancellation = new();
+    private RoutingDashboardBrowserState _browserState = RoutingDashboardBrowserState.CreateDefault();
+    private bool _initialized;
+    private bool _showPerformance;
+    private string? _notice;
+    private DateTime _loadStartedAt = DateTime.UtcNow;
+    private TimeSpan? _autoRefreshInterval;
+    private DateTime? _autoRefreshStartedAt;
+    private CancellationTokenSource? _autoRefreshCancellation;
+    private bool _tabVisible = true;
+    private bool _savePending;
+
+    private DateTime? AutoRefreshUntil => _autoRefreshStartedAt?.Add(RoutingDashboardDefaults.AutoRefreshMaxDuration);
+
+    private string Summary
+    {
+        get
+        {
+            var enabled = _states.Values.Where(s => s.Enabled).ToList();
+            var loaded = enabled.Count(s => s.Generation == _generation && s.Status is PanelStatus.Loaded or PanelStatus.Error);
+            var loading = enabled.Count(s => s.Status == PanelStatus.Loading);
+            var current = enabled.Where(s => s.Generation == _generation && s.Result is not null).ToList();
+            var db = current.Sum(s => s.Result!.DbMs);
+            var wall = current.Count == 0 ? 0 : current.Max(s => s.Result!.TotalMs);
+            var text = $"{loaded}/{enabled.Count} panels loaded";
+            if (loading > 0) text += $" · {loading} loading";
+            if (current.Count > 0) text += $" · slowest {PanelUiState.FormatMs(wall)} · Σ query {PanelUiState.FormatMs(db)}";
+            var disabled = _states.Count - enabled.Count;
+            if (disabled > 0) text += $" · {disabled} off in this browser";
+            return text;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        _dashboard = DashboardService.Dashboard;
+        _variables = new TemplateVariableValues(_dashboard.Variables);
+        _rawFrom = _dashboard.TimeFrom;
+        _rawTo = _dashboard.TimeTo;
+        foreach (var panel in _dashboard.DataPanels)
+        {
+            _states[panel.Id] = new PanelUiState { Panel = panel };
+        }
+
+        _urlHadState = ApplyQueryString();
+        _range = ResolveRange();
+        _variablesSnapshot = _variables.Clone();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/routingDashboard.js");
+            var info = await _module.InvokeAsync<BrowserInfo>("browserInfo");
+            _timeZone = FindTimeZone(info.TimeZone);
+            _display = new DisplayContext(_timeZone, FindCulture(info.Locale));
+
+            _browserState = await LocalStorage.LoadStorage(RoutingDashboardDefaults.StorageKey, RoutingDashboardBrowserState.CreateDefault());
+            foreach (var state in _states.Values)
+            {
+                state.Enabled = !_browserState.DisabledPanelIds.Contains(state.Panel.Id);
+                state.Status = state.Enabled ? PanelStatus.Waiting : PanelStatus.Disabled;
+                if (_browserState.LastDbMs.TryGetValue(state.Panel.Id, out var ms)) state.LastDbMs = ms;
+            }
+
+            if (!_urlHadState)
+            {
+                if (_browserState.From is { } from && _browserState.To is { } to)
+                {
+                    _rawFrom = from;
+                    _rawTo = to;
+                }
+
+                foreach (var (name, values) in _browserState.Variables)
+                {
+                    SelectOrDefer(name, values);
+                }
+            }
+
+            _range = ResolveRange();
+            await LoadQueryVariablesAsync();
+            _variablesSnapshot = _variables.Clone();
+            _loadStartedAt = DateTime.UtcNow;
+            _initialized = true;
+            _self = DotNetObjectReference.Create(this);
+            _tabVisible = await _module.InvokeAsync<bool>("watchTabVisibility", _self);
+            UpdateUrl();
+            StateHasChanged();
+            await _module.InvokeVoidAsync("observePanels", _self, _grid);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private async Task LoadQueryVariablesAsync()
+    {
+        foreach (var definition in _dashboard.Variables.Where(v => v.Type == "query"))
+        {
+            try
+            {
+                var options = await DashboardService.LoadVariableOptionsAsync(definition, _range, _pageCancellation.Token);
+                _variables.SetQueryOptions(definition.Name, options);
+                if (_pendingQuerySelections.Remove(definition.Name, out var pending))
+                {
+                    _variables.TrySelect(definition.Name, pending);
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                Logger.LogWarning(e, "Could not load options of dashboard variable {Variable}", definition.Name);
+                _notice = $"Could not load the options of '{definition.DisplayLabel}': {e.Message}";
+            }
+        }
+    }
+
+    [JSInvokable]
+    public Task OnPanelVisibility(int panelId, bool visible, int width)
+    {
+        return InvokeAsync(() =>
+        {
+            if (!_states.TryGetValue(panelId, out var state)) return;
+            state.Visible = visible;
+            if (width > 0) state.WidthPx = width;
+            if (visible && _initialized && state.Enabled && state.Generation != _generation)
+            {
+                StartLoad(state);
+            }
+        });
+    }
+
+    [JSInvokable]
+    public Task OnTabVisibilityChanged(bool visible)
+    {
+        _tabVisible = visible;
+        return Task.CompletedTask;
+    }
+
+    private void StartLoad(PanelUiState state)
+    {
+        if (!state.Enabled) return;
+        state.Cancellation?.Cancel();
+        state.Cancellation?.Dispose();
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_pageCancellation.Token);
+        state.Cancellation = cancellation;
+        state.Generation = _generation;
+        var requestId = ++state.RequestId;
+        state.Status = PanelStatus.Loading;
+        var request = new PanelRequest(_range, _variablesSnapshot, state.WidthPx > 0 ? state.WidthPx : RoutingDashboardDefaults.FallbackPanelWidth, _display);
+        var token = cancellation.Token;
+        _ = Task.Run(async () =>
+        {
+            PanelResult? result = null;
+            Exception? failure = null;
+            try
+            {
+                result = await DashboardService.RunPanelAsync(state.Panel, request, token);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception e)
+            {
+                failure = e;
+            }
+
+            await InvokeAsync(() =>
+            {
+                if (state.RequestId != requestId) return;
+                if (result is not null && !token.IsCancellationRequested)
+                {
+                    state.Result = result;
+                    state.Status = result.Error is null ? PanelStatus.Loaded : PanelStatus.Error;
+                    state.LastDbMs = result.DbMs;
+                    state.Version++;
+                    _browserState.LastDbMs[state.Panel.Id] = Math.Round(result.DbMs);
+                    ScheduleSave();
+                }
+                else if (failure is not null)
+                {
+                    Logger.LogError(failure, "Routing dashboard panel {PanelId} failed", state.Panel.Id);
+                    state.Result = new PanelResult(new NoDataView(), Array.Empty<TargetRun>(), 0, 0, 0, 0, failure.Message);
+                    state.Status = PanelStatus.Error;
+                    state.Version++;
+                }
+                else
+                {
+                    state.Status = state.Enabled ? PanelStatus.Waiting : PanelStatus.Disabled;
+                }
+
+                StateHasChanged();
+            });
+        });
+    }
+
+    /// <summary>New generation: resolve "now" again, cancel what is running and load the panels on screen.</summary>
+    private void Reload(bool cancelRunning = true)
+    {
+        _generation++;
+        _range = ResolveRange();
+        _variablesSnapshot = _variables.Clone();
+        _loadStartedAt = DateTime.UtcNow;
+        foreach (var state in _states.Values)
+        {
+            if (!state.Enabled)
+            {
+                state.Status = PanelStatus.Disabled;
+                continue;
+            }
+
+            if (state.Status == PanelStatus.Loading && !cancelRunning)
+            {
+                // Auto-refresh tick: a panel still running keeps its query (no pile-up).
+                state.Generation = _generation;
+                continue;
+            }
+
+            if (state.Visible)
+            {
+                StartLoad(state);
+            }
+            else
+            {
+                state.Cancellation?.Cancel();
+                state.Status = PanelStatus.Waiting;
+            }
+        }
+
+        UpdateUrl();
+        SaveSelections();
+    }
+
+    private void OnTimeRangeChanged((string From, string To) range)
+    {
+        try
+        {
+            DashboardTimeRange.Resolve(range.From, range.To, DateTime.UtcNow, _timeZone);
+        }
+        catch (FormatException e)
+        {
+            _notice = e.Message;
+            return;
+        }
+
+        _rawFrom = range.From;
+        _rawTo = range.To;
+        Reload();
+    }
+
+    private void OnVariableChanged((string Name, IReadOnlyList<string> Values) change)
+    {
+        if (!_variables.TrySelect(change.Name, change.Values))
+        {
+            _notice = $"'{string.Join(", ", change.Values)}' is not a valid value for {change.Name}";
+            return;
+        }
+
+        Reload();
+    }
+
+    private void TogglePanel(int panelId, bool enabled)
+    {
+        if (!_states.TryGetValue(panelId, out var state)) return;
+        state.Enabled = enabled;
+        _browserState.DisabledPanelIds.Remove(panelId);
+        if (!enabled)
+        {
+            _browserState.DisabledPanelIds.Add(panelId);
+            state.Cancellation?.Cancel();
+            state.Status = PanelStatus.Disabled;
+        }
+        else
+        {
+            state.Status = PanelStatus.Waiting;
+            if (state.Visible && _initialized) StartLoad(state);
+        }
+
+        _browserState.Preset = PresetFor(_browserState.DisabledPanelIds);
+        ScheduleSave();
+    }
+
+    private void ApplyPreset(string preset)
+    {
+        var disabled = preset == LitePreset ? RoutingDashboardDefaults.LiteDisabledPanelIds.ToHashSet() : new HashSet<int>();
+        foreach (var state in _states.Values)
+        {
+            var enabled = !disabled.Contains(state.Panel.Id);
+            if (enabled == state.Enabled) continue;
+            TogglePanel(state.Panel.Id, enabled);
+        }
+
+        _browserState.Preset = PresetFor(_browserState.DisabledPanelIds);
+        ScheduleSave();
+    }
+
+    private void DisableSlowerThan(double seconds)
+    {
+        foreach (var state in _states.Values.Where(s => s.Enabled && s.LastDbMs is { } ms && ms > seconds * 1000).ToList())
+        {
+            TogglePanel(state.Panel.Id, false);
+        }
+    }
+
+    private static string PresetFor(IEnumerable<int> disabled)
+    {
+        var set = disabled.ToHashSet();
+        if (set.Count == 0) return FullPreset;
+        return set.SetEquals(RoutingDashboardDefaults.LiteDisabledPanelIds) ? LitePreset : CustomPreset;
+    }
+
+    // ---------------------------------------------------------------- auto-refresh
+
+    private void SetAutoRefresh(TimeSpan? interval)
+    {
+        _autoRefreshCancellation?.Cancel();
+        _autoRefreshCancellation?.Dispose();
+        _autoRefreshCancellation = null;
+        _autoRefreshInterval = interval;
+        _autoRefreshStartedAt = interval is null ? null : DateTime.UtcNow;
+        if (interval is null) return;
+        _notice = null;
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_pageCancellation.Token);
+        _autoRefreshCancellation = cancellation;
+        var token = cancellation.Token;
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(interval.Value);
+            try
+            {
+                while (await timer.WaitForNextTickAsync(token))
+                {
+                    if (DateTime.UtcNow >= AutoRefreshUntil)
+                    {
+                        await InvokeAsync(() =>
+                        {
+                            _autoRefreshInterval = null;
+                            _autoRefreshStartedAt = null;
+                            _notice = $"Auto-refresh switched off after {RoutingDashboardDefaults.AutoRefreshMaxDuration.TotalMinutes:0} minutes so an idle tab does not keep loading the database. Turn it on again to continue.";
+                            StateHasChanged();
+                        });
+                        return;
+                    }
+
+                    if (!_tabVisible) continue;
+                    await InvokeAsync(() =>
+                    {
+                        Reload(cancelRunning: false);
+                        StateHasChanged();
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- URL and storage
+
+    private bool ApplyQueryString()
+    {
+        var uri = new Uri(Navigation.Uri);
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+        var applied = false;
+        if (query.TryGetValue("from", out var from) && query.TryGetValue("to", out var to) && !string.IsNullOrEmpty(from) && !string.IsNullOrEmpty(to))
+        {
+            _rawFrom = from!;
+            _rawTo = to!;
+            applied = true;
+        }
+
+        foreach (var (key, values) in query)
+        {
+            if (!key.StartsWith("var-", StringComparison.Ordinal)) continue;
+            var list = values.Where(v => v is not null).Select(v => v == "All" ? TemplateVariableDefinition.AllValue : v!).ToList();
+            if (SelectOrDefer(key[4..], list)) applied = true;
+        }
+
+        return applied;
+    }
+
+    private readonly Dictionary<string, IReadOnlyList<string>> _pendingQuerySelections = new();
+
+    /// <summary>Selects variable values now, or once a query variable has loaded its options (validated then).</summary>
+    private bool SelectOrDefer(string name, IReadOnlyList<string> values)
+    {
+        if (_variables.TrySelect(name, values)) return true;
+        if (_dashboard.Variables.FirstOrDefault(v => v.Name == name) is not { Type: "query" }) return false;
+        _pendingQuerySelections[name] = values;
+        return true;
+    }
+
+    private void UpdateUrl()
+    {
+        var parameters = new Dictionary<string, object?>
+        {
+            ["from"] = _rawFrom,
+            ["to"] = _rawTo,
+        };
+        foreach (var definition in _variables.Definitions)
+        {
+            parameters["var-" + definition.Name] = _variables.SelectedFor(definition.Name).ToArray();
+        }
+
+        var target = Navigation.GetUriWithQueryParameters(parameters);
+        if (target != Navigation.Uri)
+        {
+            Navigation.NavigateTo(target, new NavigationOptions { ReplaceHistoryEntry = true });
+        }
+    }
+
+    private void SaveSelections()
+    {
+        _browserState.From = _rawFrom;
+        _browserState.To = _rawTo;
+        _browserState.Variables = _variables.Definitions.ToDictionary(d => d.Name, d => _variables.SelectedFor(d.Name).ToList());
+        ScheduleSave();
+    }
+
+    private void ScheduleSave()
+    {
+        if (_savePending || !_initialized) return;
+        _savePending = true;
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await Task.Delay(500, _pageCancellation.Token);
+                _savePending = false;
+                await LocalStorage.SetStorage(RoutingDashboardDefaults.StorageKey, _browserState);
+            }
+            catch (Exception e) when (e is OperationCanceledException or JSDisconnectedException)
+            {
+            }
+        });
+    }
+
+    private DashboardTimeRange ResolveRange()
+    {
+        try
+        {
+            return DashboardTimeRange.Resolve(_rawFrom, _rawTo, DateTime.UtcNow, _timeZone);
+        }
+        catch (FormatException)
+        {
+            _rawFrom = _dashboard.TimeFrom;
+            _rawTo = _dashboard.TimeTo;
+            return DashboardTimeRange.Resolve(_rawFrom, _rawTo, DateTime.UtcNow, _timeZone);
+        }
+    }
+
+    private static TimeZoneInfo FindTimeZone(string id)
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(id);
+        }
+        catch (Exception)
+        {
+            return TimeZoneInfo.Utc;
+        }
+    }
+
+    private static CultureInfo FindCulture(string name)
+    {
+        try
+        {
+            return CultureInfo.GetCultureInfo(name);
+        }
+        catch (CultureNotFoundException)
+        {
+            return CultureInfo.InvariantCulture;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _pageCancellation.Cancel();
+        _autoRefreshCancellation?.Cancel();
+        foreach (var state in _states.Values)
+        {
+            state.Cancellation?.Cancel();
+        }
+
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync("dispose");
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        _self?.Dispose();
+        _pageCancellation.Dispose();
+    }
+}
