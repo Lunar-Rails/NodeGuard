@@ -166,6 +166,43 @@ public class ServerSideExpressionsTests
     }
 }
 
+public class RoutingDashboardServiceTests
+{
+    private sealed class FixedResultExecutor : IDashboardQueryExecutor
+    {
+        private readonly RawSqlResult _result;
+
+        public FixedResultExecutor(RawSqlResult result) => _result = result;
+
+        public Task<SqlExecution> ExecuteAsync(string sql, CancellationToken cancellationToken) =>
+            Task.FromResult(new SqlExecution(_result, TimeSpan.FromMilliseconds(1)));
+    }
+
+    [Fact]
+    public async Task MathOverSeveralNodes_ReturnsOneLabelledNumberPerNode()
+    {
+        // Panel 2 sums missed fees per node and divides by 1e11 in the "Node" expression.
+        var result = new RawSqlResult();
+        result.Columns.Add(new RawSqlColumn("sum", 1700));
+        result.Columns.Add(new RawSqlColumn("ManagedNodeName", 25));
+        result.Rows.Add(new[] { "250000000000", "alice" });
+        result.Rows.Add(new[] { "50000000000", "bob" });
+        var service = new RoutingDashboardService(new DashboardDefinitionProvider(), new FixedResultExecutor(result),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<RoutingDashboardService>.Instance);
+        var panel = service.Dashboard.DataPanels.Single(p => p.Id == 2);
+        var variables = new TemplateVariableValues(service.Dashboard.Variables);
+        variables.SetQueryOptions("node", new[] { new VariableOption("alice", "pk-alice"), new VariableOption("bob", "pk-bob") });
+        var range = DashboardTimeRange.Resolve("now-7d", "now", DateTime.UtcNow);
+
+        var query = await service.QueryPanelAsync(panel, new PanelRequest(range, variables, 1000, DisplayContext.Default), CancellationToken.None);
+
+        query.Errors.Should().BeEmpty();
+        var node = query.FramesByRefId["Node"];
+        node.Select(f => f.Fields[0].Labels!["ManagedNodeName"]).Should().Equal("alice", "bob");
+        node.Select(f => f.Fields[0].Values[0]).Should().Equal(2.5, 0.5);
+    }
+}
+
 public class TransformationsTests
 {
     [Fact]

@@ -182,9 +182,9 @@ public sealed class RoutingDashboardService
             {
                 try
                 {
-                    var frames = ServerSideExpressions.EvaluateMath(target.RefId, target.Expression ?? string.Empty, vars);
-                    expressionFrames[target.RefId] = frames;
-                    vars[target.RefId] = ServerSideExpressions.Convert(frames.Where(f => f.Fields.Count > 0).ToList());
+                    var values = ServerSideExpressions.EvaluateMathValues(target.Expression ?? string.Empty, vars);
+                    expressionFrames[target.RefId] = ServerSideExpressions.ToFrames(target.RefId, values);
+                    vars[target.RefId] = values;
                 }
                 catch (DashboardQueryException e)
                 {

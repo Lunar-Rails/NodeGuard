@@ -117,36 +117,47 @@ public static class ServerSideExpressions
     }
 
     /// <summary>Evaluates a math expression and returns its result frames, named after <paramref name="refId"/>.</summary>
-    public static List<DataFrame> EvaluateMath(string refId, string expression, IReadOnlyDictionary<string, List<SseValue>> vars)
+    public static List<DataFrame> EvaluateMath(string refId, string expression, IReadOnlyDictionary<string, List<SseValue>> vars) =>
+        ToFrames(refId, EvaluateMathValues(expression, vars));
+
+    /// <summary>
+    /// Evaluates a math expression. Grafana keeps these values as they are for any expression that refers to this one;
+    /// they are not read back from their frames.
+    /// </summary>
+    public static List<SseValue> EvaluateMathValues(string expression, IReadOnlyDictionary<string, List<SseValue>> vars)
     {
         var node = new Parser(expression).ParseExpression();
-        var results = Walk(node, vars);
-        return results.Select(v => ToFrame(refId, v)).ToList();
+        return Walk(node, vars);
     }
+
+    /// <summary>The frames Grafana returns for expression results, one per value.</summary>
+    public static List<DataFrame> ToFrames(string refId, IEnumerable<SseValue> values) =>
+        values.Select(v => ToFrame(refId, v)).ToList();
 
     private static DataFrame ToFrame(string refId, SseValue value)
     {
         switch (value)
         {
             case SseNumber n:
-                return new DataFrame(string.Empty, new List<DataField>
-                {
-                    new(refId, DataFieldType.Number, new List<object?> { (object?)n.Value }, n.Labels),
-                }) { RefId = refId, Meta = { Type = "numeric-multi" } };
+                return ResultFrame(refId, "numeric-multi",
+                    new DataField(refId, DataFieldType.Number, new List<object?> { n.Value }, n.Labels));
             case SseScalar s:
-                return new DataFrame(string.Empty, new List<DataField>
-                {
-                    new(refId, DataFieldType.Number, new List<object?> { (object?)s.Value }),
-                }) { RefId = refId, Meta = { Type = "numeric-multi" } };
+                return ResultFrame(refId, "numeric-multi",
+                    new DataField(refId, DataFieldType.Number, new List<object?> { s.Value }));
             case SseSeries s:
-                return new DataFrame(string.Empty, new List<DataField>
-                {
-                    new("Time", DataFieldType.Time, s.Points.Select(p => (object?)p.Time).ToList()) { Nullable = false },
-                    new(refId, DataFieldType.Number, s.Points.Select(p => (object?)p.Value).ToList(), s.Labels),
-                }) { RefId = refId, Meta = { Type = "timeseries-multi" } };
+                return ResultFrame(refId, "timeseries-multi",
+                    new DataField("Time", DataFieldType.Time, s.Points.Select(p => (object?)p.Time).ToList()) { Nullable = false },
+                    new DataField(refId, DataFieldType.Number, s.Points.Select(p => (object?)p.Value).ToList(), s.Labels));
             default:
                 return new DataFrame("no data") { RefId = refId };
         }
+    }
+
+    private static DataFrame ResultFrame(string refId, string type, params DataField[] fields)
+    {
+        var frame = new DataFrame(string.Empty, fields.ToList()) { RefId = refId };
+        frame.Meta.Type = type;
+        return frame;
     }
 
     private static List<SseValue> Walk(Node node, IReadOnlyDictionary<string, List<SseValue>> vars)
