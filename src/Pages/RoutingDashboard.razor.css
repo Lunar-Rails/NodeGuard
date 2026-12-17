@@ -66,6 +66,21 @@
     gap: 8px;
 }
 
+/* One panel viewed alone (Grafana's "View"): the others are hidden, so they stop querying. */
+.rd-grid.viewing {
+    display: block;
+}
+
+.rd-grid.viewing > .rd-row,
+.rd-grid.viewing > ::deep .rd-panel:not(.viewed) {
+    display: none;
+}
+
+.rd-grid.viewing > ::deep .rd-panel.viewed {
+    height: calc(100vh - 240px);
+    min-height: 420px;
+}
+
 .rd-row {
     display: flex;
     align-items: flex-end;

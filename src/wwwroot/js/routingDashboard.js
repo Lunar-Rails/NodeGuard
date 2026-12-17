@@ -250,6 +250,20 @@ export function observePanels(dotnetRef, container) {
     container.querySelectorAll('[data-panel-id]').forEach((el) => panelObserver.observe(el));
 }
 
+let escapeHandler;
+
+export function watchEscape(dotnetRef) {
+    if (escapeHandler) document.removeEventListener('keydown', escapeHandler);
+    escapeHandler = (e) => {
+        if (e.key === 'Escape') dotnetRef.invokeMethodAsync('OnEscape');
+    };
+    document.addEventListener('keydown', escapeHandler);
+}
+
+export function scrollToPanel(container, id) {
+    container.querySelector(`[data-panel-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
 export function watchTabVisibility(dotnetRef) {
     if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
     visibilityHandler = () => dotnetRef.invokeMethodAsync('OnTabVisibilityChanged', !document.hidden);
@@ -270,4 +284,6 @@ export function dispose() {
     clearDwellTimers();
     if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
     visibilityHandler = undefined;
+    if (escapeHandler) document.removeEventListener('keydown', escapeHandler);
+    escapeHandler = undefined;
 }

@@ -52,7 +52,7 @@
                            OnClose="() => _showPerformance = false" />
     }
 
-    <div class="rd-grid" @ref="_grid">
+    <div class="rd-grid @(_viewPanelId is null ? null : "viewing")" @ref="_grid">
         @foreach (var panel in _dashboard.Panels)
         {
             var grid = _dashboard.Layout.TryGetValue(panel.Id, out var compacted) ? compacted : panel.GridPos;
@@ -71,6 +71,8 @@
                             ChartGroup="@(_dashboard.GraphTooltip > 0 ? "rd-time" : null)"
                             OnToggle="enabled => TogglePanel(panel.Id, enabled)"
                             OnRefresh="() => StartLoad(state)"
+                            Maximized="_viewPanelId == panel.Id"
+                            OnMaximize="() => ToggleView(panel.Id)"
                             OnRendered="ms => state.RenderMs = ms" />
             }
         }
@@ -107,6 +109,8 @@
     private CancellationTokenSource? _autoRefreshCancellation;
     private bool _tabVisible = true;
     private bool _savePending;
+    private int? _viewPanelId;
+    private int? _scrollToPanelId;
 
     private DateTime? AutoRefreshUntil => _autoRefreshStartedAt?.Add(RoutingDashboardDefaults.AutoRefreshMaxDuration);
 
@@ -152,7 +156,22 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
+        if (!firstRender)
+        {
+            if (_scrollToPanelId is { } panelId && _module is not null)
+            {
+                _scrollToPanelId = null;
+                try
+                {
+                    await _module.InvokeVoidAsync("scrollToPanel", _grid, panelId);
+                }
+                catch (JSDisconnectedException)
+                {
+                }
+            }
+
+            return;
+        }
         try
         {
             _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/routingDashboard.js");
@@ -197,6 +216,7 @@
             _initialized = true;
             _self = DotNetObjectReference.Create(this);
             _tabVisible = await _module.InvokeAsync<bool>("watchTabVisibility", _self);
+            await _module.InvokeVoidAsync("watchEscape", _self);
             UpdateUrl();
             StateHasChanged();
             await _module.InvokeVoidAsync("observePanels", _self, _grid);
@@ -249,6 +269,28 @@
                 state.Generation = -1;
             }
         });
+    }
+
+    [JSInvokable]
+    public Task OnEscape()
+    {
+        return InvokeAsync(() =>
+        {
+            if (_viewPanelId is not { } panelId) return;
+            ToggleView(panelId);
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Shows one panel alone over the dashboard area (Grafana's "View"), or goes back to the grid. The other panels
+    /// are hidden, so they stop querying; their queries run again when they are back on screen.
+    /// </summary>
+    private void ToggleView(int panelId)
+    {
+        _viewPanelId = _viewPanelId == panelId ? null : panelId;
+        _scrollToPanelId = panelId;
+        UpdateUrl();
     }
 
     [JSInvokable]
@@ -490,6 +532,11 @@
             applied = true;
         }
 
+        if (query.TryGetValue("viewPanel", out var view) && int.TryParse(view, out var viewId) && _states.ContainsKey(viewId))
+        {
+            _viewPanelId = viewId;
+        }
+
         foreach (var (key, values) in query)
         {
             if (!key.StartsWith("var-", StringComparison.Ordinal)) continue;
@@ -517,6 +564,7 @@
         {
             ["from"] = _rawFrom,
             ["to"] = _rawTo,
+            ["viewPanel"] = _viewPanelId?.ToString(CultureInfo.InvariantCulture),
         };
         foreach (var definition in _variables.Definitions)
         {

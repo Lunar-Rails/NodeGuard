@@ -1,7 +1,7 @@
 @using System.Globalization
 @using NodeGuard.Services.Dashboards
 
-<section class="rd-panel @StatusClass" style="@Style" data-panel-id="@State.Panel.Id">
+<section class="rd-panel @StatusClass @(Maximized ? "viewed" : null)" style="@Style" data-panel-id="@State.Panel.Id">
     <header class="rd-panel-header">
         <span class="rd-panel-title" title="@(State.Panel.Description ?? Title)">@Title</span>
         @if (!string.IsNullOrWhiteSpace(State.Panel.Description))
@@ -14,6 +14,7 @@
             <button class="rd-icon" title="Run this panel's queries again" @onclick="OnRefresh">↻</button>
             <button class="rd-icon @(_inspect ? "on" : null)" title="Show the SQL and timings" @onclick="() => _inspect = !_inspect">&lt;/&gt;</button>
         }
+        <button class="rd-icon @(Maximized ? "on" : null)" title="@(Maximized ? "Back to the dashboard (Esc)" : "View this panel alone")" @onclick="OnMaximize">@(Maximized ? "⤡" : "⤢")</button>
         <label class="rd-switch" title="@(State.Enabled ? "Switch this panel off in this browser" : "Switch this panel on in this browser")">
             <input type="checkbox" checked="@State.Enabled" @onchange="e => OnToggle.InvokeAsync(e.Value is true)" />
             <span></span>
@@ -110,6 +111,8 @@
     [Parameter] public string? ChartGroup { get; set; }
     [Parameter] public EventCallback<bool> OnToggle { get; set; }
     [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public bool Maximized { get; set; }
+    [Parameter] public EventCallback OnMaximize { get; set; }
     [Parameter] public EventCallback<double> OnRendered { get; set; }
 
     private bool _inspect;
