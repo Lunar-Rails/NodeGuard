@@ -9,15 +9,18 @@
         {
             <div class="rd-legend-table">
                 <table>
-                    <thead>
-                    <tr>
-                        <th></th>
-                        @foreach (var column in legend.Columns)
-                        {
-                            <th class="num">@column</th>
-                        }
-                    </tr>
-                    </thead>
+                    @if (legend.ShowHeader)
+                    {
+                        <thead>
+                        <tr>
+                            <th></th>
+                            @foreach (var column in legend.Columns)
+                            {
+                                <th class="num">@column</th>
+                            }
+                        </tr>
+                        </thead>
+                    }
                     <tbody>
                     @foreach (var item in legend.Items)
                     {

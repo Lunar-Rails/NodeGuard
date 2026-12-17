@@ -51,6 +51,10 @@ public sealed class DashboardDefinitionProvider
         "custom.thresholdsStyle", "custom.hidden", "custom.align", "custom.width",
     };
 
+    /// <summary>Grafana release this port follows; panels saved with it get no option migrations in Grafana.</summary>
+    public const string GrafanaVersion = "12.4.2";
+
+    /// <summary>Cell types rendered here. "color-background-solid" inside cellOptions renders as a plain cell, as in Grafana 12.4.</summary>
     private static readonly HashSet<string> SupportedCellTypes = new() { "auto", "color-text", "color-background", "color-background-solid" };
 
     private readonly Lazy<GrafanaDashboard> _routing = new(() => LoadEmbedded(RoutingResourceName));
@@ -90,6 +94,12 @@ public sealed class DashboardDefinitionProvider
             }
 
             if (panel.Type == "row") continue;
+
+            // Grafana migrates the legacy options.footer into field footers only for panels saved with another version.
+            if (panel.Type == "table" && Json.Bool(panel.Options["footer"]?["show"]) == true && panel.PluginVersion != GrafanaVersion)
+            {
+                problems.Add($"{where}: table footer (saved with Grafana {panel.PluginVersion ?? "unknown"})");
+            }
 
             foreach (var target in panel.Targets)
             {
@@ -152,8 +162,7 @@ public sealed class DashboardDefinitionProvider
             }
 
             var calcs = Json.Strings(panel.Options["reduceOptions"]?["calcs"])
-                .Concat(Json.Strings(panel.Options["legend"]?["calcs"]))
-                .Concat(Json.Strings(panel.Options["footer"]?["reducer"]));
+                .Concat(Json.Strings(panel.Options["legend"]?["calcs"]));
             foreach (var calc in calcs)
             {
                 if (!FieldReducers.Supported.Contains(calc)) problems.Add($"{where}: reducer '{calc}'");
@@ -178,6 +187,11 @@ public sealed class DashboardDefinitionProvider
         if (config.GetString("custom.cellOptions.type") is { } cellType && !SupportedCellTypes.Contains(cellType))
         {
             problems.Add($"{where}: table cell type '{cellType}'");
+        }
+
+        if (config.Get("custom.footer") is not null || config.Get("custom.displayMode") is not null)
+        {
+            problems.Add($"{where}: table footer or legacy display mode");
         }
 
         if (config.GetString("custom.stacking.mode") is "percent")

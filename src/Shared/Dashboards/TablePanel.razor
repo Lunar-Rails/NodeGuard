@@ -8,7 +8,7 @@
             @for (var c = 0; c < View.Columns.Count; c++)
             {
                 var column = c;
-                <th class="@(View.Columns[column].AlignRight ? "num" : null)" @onclick="() => SortBy(column)" title="Sort">
+                <th class="align-@View.Columns[column].Align" @onclick="() => SortBy(column)" title="Sort">
                     @View.Columns[column].Header
                     @if (_sortColumn == column)
                     {
@@ -24,22 +24,11 @@
                 @for (var c = 0; c < View.Columns.Count; c++)
                 {
                     var cell = View.Cell(row, c);
-                    <td class="@(View.Columns[c].AlignRight ? "num" : null)" style="@CellStyle(cell)">@cell.Text</td>
+                    <td class="align-@View.Columns[c].Align" style="@CellStyle(cell)">@cell.Text</td>
                 }
             </tr>
         </Virtualize>
         </tbody>
-        @if (View.ShowFooter)
-        {
-            <tfoot>
-            <tr>
-                @foreach (var column in View.Columns)
-                {
-                    <td class="@(column.AlignRight ? "num" : null)">@column.FooterText</td>
-                }
-            </tr>
-            </tfoot>
-        }
     </table>
 </div>
 
@@ -52,11 +41,12 @@
     private bool _sortDescending;
     private int _builtVersion = -1;
 
+    // Grafana 12.4 table row heights (getDefaultRowHeight).
     private float RowHeight => View.CellHeight switch
     {
-        "lg" => 40,
-        "md" => 34,
-        _ => 28,
+        "lg" => 48,
+        "md" => 42,
+        _ => 36,
     };
 
     protected override void OnParametersSet()

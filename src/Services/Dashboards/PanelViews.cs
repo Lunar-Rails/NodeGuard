@@ -43,18 +43,20 @@ public sealed record BarGaugeView(IReadOnlyList<BarGaugeItemView> Items, bool Sh
 /// <summary>A legend entry. <see cref="Hidden"/> entries start switched off (Grafana's "hide from visualization").</summary>
 public sealed record LegendItemView(string Name, string Color, IReadOnlyList<string> Values, bool Hidden = false);
 
-public sealed record LegendView(string Placement, bool AsTable, IReadOnlyList<string> Columns, IReadOnlyList<LegendItemView> Items);
+/// <param name="ShowHeader">Grafana shows a table legend's column titles only when the legend is sortable (not for pie charts).</param>
+public sealed record LegendView(string Placement, bool AsTable, IReadOnlyList<string> Columns, IReadOnlyList<LegendItemView> Items, bool ShowHeader = true);
 
 /// <summary>A chart drawn by ECharts in the browser; <see cref="OptionJson"/> is the ECharts option.</summary>
 public sealed record ChartView(string Kind, string OptionJson, LegendView? Legend) : PanelView;
 
 public sealed record TableCellView(string Text, string? Color, string? Background, string? TextOnBackground);
 
-public sealed record TableColumnView(string Header, bool AlignRight, string? FooterText, string CellType);
+/// <param name="Align">"left", "right" or "center".</param>
+public sealed record TableColumnView(string Header, string Align, string CellType);
 
 /// <summary>
 /// A table panel. Cells are formatted on demand so tables with tens of thousands of rows only format the
 /// rows the browser actually shows.
 /// </summary>
-public sealed record TableView(IReadOnlyList<TableColumnView> Columns, int RowCount, bool ShowFooter, int? InitialSortColumn,
+public sealed record TableView(IReadOnlyList<TableColumnView> Columns, int RowCount, int? InitialSortColumn,
     bool InitialSortDescending, string CellHeight, Func<int, int, TableCellView> Cell, Func<int, int, IComparable?> SortKey) : PanelView;

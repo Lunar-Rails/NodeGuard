@@ -147,6 +147,9 @@ public sealed class GrafanaPanel
 
     public required IReadOnlyList<GrafanaTransformation> Transformations { get; init; }
 
+    /// <summary>Grafana version the panel was saved with. Grafana migrates a panel's options only when it differs from its own.</summary>
+    public string? PluginVersion { get; init; }
+
     public static GrafanaPanel Parse(JsonObject node)
     {
         var grid = node["gridPos"];
@@ -183,6 +186,7 @@ public sealed class GrafanaPanel
             Overrides = (node["fieldConfig"]?["overrides"] as JsonArray)?.DeepClone() as JsonArray ?? new JsonArray(),
             Options = (node["options"] as JsonObject)?.DeepClone() as JsonObject ?? new JsonObject(),
             Transformations = transformations,
+            PluginVersion = Json.String(node["pluginVersion"]),
         };
     }
 }

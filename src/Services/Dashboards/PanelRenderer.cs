@@ -150,32 +150,17 @@ public static class PanelRenderer
 
     private static PanelView Table(GrafanaPanel panel, List<DataFrame> frames, DisplayContext context)
     {
+        // Grafana 12.4 tables have no footer from the legacy options.footer: it is only migrated for panels saved with
+        // an older Grafana (DashboardDefinitionProvider flags those), so a 12.4 panel shows none.
         var frame = frames.First(f => f.Fields.Count > 0);
         var fields = frame.Fields.Where(f => f.Config.GetBool("custom.hidden") != true).ToList();
-        var footer = panel.Options["footer"] as JsonObject;
-        var showFooter = Json.Bool(footer?["show"]) ?? false;
-        var reducer = Json.Strings(footer?["reducer"]).FirstOrDefault() ?? "sum";
-        var footerFields = Json.Strings(footer?["fields"]).Where(s => s.Length > 0).ToHashSet();
-
-        var columns = new List<TableColumnView>();
-        foreach (var field in fields)
-        {
-            var header = FieldDisplayNames.Get(field, frame, frames);
-            string? footerText = null;
-            if (showFooter && field.Type == DataFieldType.Number && (footerFields.Count == 0 || footerFields.Contains(header) || footerFields.Contains(field.Name)))
+        var columns = fields
+            .Select(field =>
             {
-                var value = FieldReducers.Reduce(field, new[] { reducer })[reducer];
-                footerText = DisplayProcessor.Display(field, value, context).Formatted;
-            }
-
-            var cellType = field.Config.GetString("custom.cellOptions.type") ?? "auto";
-            columns.Add(new TableColumnView(header, field.Type == DataFieldType.Number, footerText, cellType));
-        }
-
-        if (showFooter && columns.Count > 0 && columns[0].FooterText is null)
-        {
-            columns[0] = columns[0] with { FooterText = FieldReducers.DisplayNames.TryGetValue(reducer, out var label) ? label : reducer };
-        }
+                var cellType = field.Config.GetString("custom.cellOptions.type") ?? "auto";
+                return new TableColumnView(FieldDisplayNames.Get(field, frame, frames), TextAlign(field, cellType), cellType);
+            })
+            .ToList();
 
         int? sortColumn = null;
         var sortDescending = false;
@@ -196,12 +181,13 @@ public static class PanelRenderer
             var value = field.Values[row];
             var display = DisplayProcessor.Display(field, value, context);
             var text = value is null ? string.Empty : display.Formatted;
-            var cellType = columns[column].CellType;
-            return cellType switch
+            // Grafana 12.4 colours only color-text and color-background cells; any other type, including the legacy
+            // "color-background-solid" written into cellOptions, renders as a plain cell.
+            return columns[column].CellType switch
             {
                 "color-text" => new TableCellView(text, display.Color, null, null),
-                "color-background" or "color-background-solid" when value is not null =>
-                    new TableCellView(text, null, cellType == "color-background" && field.Config.GetString("custom.cellOptions.mode") != "basic"
+                "color-background" when value is not null =>
+                    new TableCellView(text, null, field.Config.GetString("custom.cellOptions.mode") != "basic"
                         ? $"linear-gradient(120deg, color-mix(in srgb, {display.Color} 72%, white), {display.Color})"
                         : display.Color, ContrastText(display.Color)),
                 _ => new TableCellView(text, null, null, null),
@@ -221,8 +207,14 @@ public static class PanelRenderer
             };
         }
 
-        return new TableView(columns, frame.Length, showFooter, sortColumn, sortDescending, Json.String(panel.Options["cellHeight"]) ?? "sm", Cell, SortKey);
+        return new TableView(columns, frame.Length, sortColumn, sortDescending, Json.String(panel.Options["cellHeight"]) ?? "sm", Cell, SortKey);
     }
+
+    /// <summary>TableNG getAlignment: custom.align when set, otherwise numbers in plain or coloured text cells go right.</summary>
+    private static string TextAlign(DataField field, string cellType) =>
+        field.Config.GetString("custom.align") is { } align and not "auto"
+            ? align
+            : field.Type == DataFieldType.Number && cellType is "auto" or "color-text" or "color-background" ? "right" : "left";
 
     /// <summary>Readable text color on a colored cell (Grafana's getTextColorForAlphaBackground).</summary>
     public static string ContrastText(string color)
@@ -679,7 +671,9 @@ public static class PanelRenderer
         LegendView? legend = null;
         if (legendOptions is not null && Json.Bool(legendOptions["showLegend"]) != false && Json.String(legendOptions["displayMode"]) != "hidden")
         {
-            var values = Json.Strings(legendOptions["values"]).ToList();
+            // PieChartPanel getLegend: the value always comes before the percent, whatever the configured order.
+            var configured = Json.Strings(legendOptions["values"]).ToHashSet();
+            var values = new[] { "value", "percent" }.Where(configured.Contains).ToList();
             var decimals = items[0].Field.Config.Decimals ?? 0;
             var legendItems = items
                 .Where(i => i.Field.Config.GetBool("custom.hideFrom.legend") != true)
@@ -696,7 +690,8 @@ public static class PanelRenderer
                 Json.String(legendOptions["placement"]) ?? "right",
                 Json.String(legendOptions["displayMode"]) == "table",
                 values.Select(v => v == "percent" ? "Percent" : "Value").ToList(),
-                legendItems);
+                legendItems,
+                ShowHeader: false);
         }
 
         return new ChartView("piechart", option.ToJsonString(), legend);

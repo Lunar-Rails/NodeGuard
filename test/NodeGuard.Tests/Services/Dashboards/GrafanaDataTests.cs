@@ -376,6 +376,60 @@ public class FieldDisplayTests
     }
 }
 
+public class TablePanelTests
+{
+    private static GrafanaPanel Table(string pluginVersion) => GrafanaPanel.Parse(JsonNode.Parse($$"""
+        {
+          "id": 1, "type": "table", "title": "t", "pluginVersion": "{{pluginVersion}}",
+          "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+          "options": { "footer": { "show": true, "reducer": ["sum"], "fields": ["Fee", "APR"] } },
+          "fieldConfig": {
+            "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "Fee" }, "properties": [{ "id": "custom.cellOptions", "value": { "type": "color-background-solid", "mode": "gradient" } }] },
+              { "matcher": { "id": "byName", "options": "APR" }, "properties": [{ "id": "custom.cellOptions", "value": { "type": "color-background", "mode": "basic" } }] }
+            ]
+          }
+        }
+        """)!.AsObject());
+
+    [Fact]
+    public void LegacySolidBackground_RendersPlain_AsInGrafana12()
+    {
+        var panel = Table(DashboardDefinitionProvider.GrafanaVersion);
+        var frame = new DataFrame(string.Empty, new List<DataField>
+        {
+            new("Fee", DataFieldType.Number, new List<object?> { 1.0 }),
+            new("APR", DataFieldType.Number, new List<object?> { 0.5 }),
+        });
+        var frames = FieldOverrides.Apply(new[] { frame }, panel.FieldConfigDefaults, panel.Overrides, panel.Type);
+        var range = DashboardTimeRange.Resolve("now-24h", "now", DateTime.UtcNow);
+
+        var table = (TableView)PanelRenderer.Render(panel, frames, range, DisplayContext.Default, s => s);
+
+        table.Cell(0, 0).Background.Should().BeNull();
+        table.Cell(0, 1).Background.Should().NotBeNull();
+        table.Columns.Select(c => c.Align).Should().Equal("left", "right");
+    }
+
+    [Fact]
+    public void LegacyFooter_IsOnlyFlaggedWhenGrafanaWouldMigrateIt()
+    {
+        static GrafanaDashboard Dashboard(string version) => GrafanaDashboard.Parse(JsonNode.Parse($$"""
+            {
+              "uid": "u", "title": "t",
+              "panels": [{
+                "id": 1, "type": "table", "title": "t", "pluginVersion": "{{version}}", "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+                "options": { "footer": { "show": true, "reducer": ["sum"] } }, "fieldConfig": { "defaults": {}, "overrides": [] }
+              }]
+            }
+            """)!);
+
+        DashboardDefinitionProvider.FindUnsupportedFeatures(Dashboard(DashboardDefinitionProvider.GrafanaVersion)).Should().BeEmpty();
+        DashboardDefinitionProvider.FindUnsupportedFeatures(Dashboard("11.6.0")).Should().ContainSingle(p => p.Contains("table footer"));
+    }
+}
+
 public class RoutingDashboardDefinitionTests
 {
     private static readonly GrafanaDashboard Dashboard = DashboardDefinitionProvider.LoadEmbedded(DashboardDefinitionProvider.RoutingResourceName);

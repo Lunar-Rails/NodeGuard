@@ -21,7 +21,8 @@
     color: #5b5870;
     font-weight: 600;
     text-align: left;
-    padding: 6px 8px;
+    height: 33px;
+    padding: 0 8px;
     border-bottom: 1px solid #e6e3f0;
     white-space: nowrap;
     cursor: pointer;
@@ -33,9 +34,10 @@
     margin-left: 4px;
 }
 
+/* Row heights match Grafana 12.4 tables: 36 / 42 / 48 px including the 1 px border. */
 .rd-table td {
     padding: 0 8px;
-    height: 28px;
+    height: 35px;
     border-bottom: 1px solid #f1eff7;
     white-space: nowrap;
     overflow: hidden;
@@ -44,24 +46,19 @@
 }
 
 .rd-table.cell-md td {
-    height: 34px;
+    height: 41px;
 }
 
 .rd-table.cell-lg td {
-    height: 40px;
+    height: 47px;
 }
 
-.rd-table .num {
+.rd-table .align-right {
     text-align: right;
 }
 
-.rd-table tfoot td {
-    position: sticky;
-    bottom: 0;
-    background: #faf9fe;
-    font-weight: 600;
-    border-top: 1px solid #e6e3f0;
-    border-bottom: 0;
+.rd-table .align-center {
+    text-align: center;
 }
 
 .rd-table tbody tr:hover td {
