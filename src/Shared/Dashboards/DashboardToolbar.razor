@@ -5,11 +5,11 @@
     <div class="rd-group">
         <label class="rd-label">Time range</label>
         <select class="rd-input" value="@SelectedTimeKey" @onchange="OnTimePresetChanged">
-            <option value="default">@DefaultLabel</option>
             @foreach (var preset in RoutingDashboardDefaults.TimePresets)
             {
                 <option value="@($"{preset.From}|{preset.To}")">@preset.Label</option>
             }
+            <option value="default">@DefaultLabel</option>
             <option value="custom">Custom…</option>
         </select>
         @if (_customOpen || SelectedTimeKey == "custom")
@@ -77,7 +77,7 @@
         {
             <span class="rd-muted">until @TimeZoneInfo.ConvertTimeFromUtc(until, TimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)</span>
         }
-        <div class="rd-segmented" title="Lite skips the slowest panels in this browser; Full runs everything">
+        <div class="rd-segmented" title="Full runs every panel. Lite switches every panel off, so only the panels you switch on run: use it before picking a long time range.">
             <button class="@(Preset == "lite" ? "active" : null)" @onclick="@(() => OnPresetChanged.InvokeAsync("lite"))">Lite</button>
             <button class="@(Preset == "full" ? "active" : null)" @onclick="@(() => OnPresetChanged.InvokeAsync("full"))">Full</button>
             @if (Preset == "custom")
@@ -95,7 +95,7 @@
     [Parameter] public string RawFrom { get; set; } = "now-24h";
     [Parameter] public string RawTo { get; set; } = "now";
     [Parameter] public TimeZoneInfo TimeZone { get; set; } = TimeZoneInfo.Utc;
-    [Parameter] public string Preset { get; set; } = "lite";
+    [Parameter] public string Preset { get; set; } = "full";
     [Parameter] public TimeSpan? AutoRefresh { get; set; }
     [Parameter] public DateTime? AutoRefreshUntil { get; set; }
     [Parameter] public EventCallback<(string From, string To)> OnTimeRangeChanged { get; set; }
@@ -126,8 +126,8 @@
             var now = DateTime.UtcNow;
             var from = GrafanaTime.Parse(Dashboard.TimeFrom, now, false, TimeZone);
             return GrafanaTime.IsRelative(Dashboard.TimeFrom) || from is null
-                ? $"Dashboard default ({Dashboard.TimeFrom} to {Dashboard.TimeTo})"
-                : $"Dashboard default (since {TimeZoneInfo.ConvertTimeFromUtc(from.Value, TimeZone):yyyy-MM-dd})";
+                ? $"Grafana default ({Dashboard.TimeFrom} to {Dashboard.TimeTo})"
+                : $"Grafana default (since {TimeZoneInfo.ConvertTimeFromUtc(from.Value, TimeZone):yyyy-MM-dd})";
         }
     }
 

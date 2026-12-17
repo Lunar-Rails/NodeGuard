@@ -395,10 +395,17 @@ public class RoutingDashboardDefinitionTests
     }
 
     [Fact]
-    public void LitePanels_StillExist()
+    public void InAppDefaults_AreValidForRoutingJson()
     {
-        var ids = Dashboard.DataPanels.Select(p => p.Id).ToHashSet();
-        RoutingDashboardDefaults.LiteDisabledPanelIds.Should().OnlyContain(id => ids.Contains(id));
+        // When this fails, routing.json renamed a variable or changed its options: update RoutingDashboardDefaults.
+        var values = new TemplateVariableValues(Dashboard.Variables);
+        foreach (var (name, selected) in RoutingDashboardDefaults.VariableDefaults)
+        {
+            values.TrySelect(name, selected).Should().BeTrue($"{name} = {string.Join(",", selected)} should be one of its options");
+        }
+
+        var resolve = () => DashboardTimeRange.Resolve(RoutingDashboardDefaults.DefaultFrom, RoutingDashboardDefaults.DefaultTo, DateTime.UtcNow);
+        resolve.Should().NotThrow();
     }
 
     [Fact]

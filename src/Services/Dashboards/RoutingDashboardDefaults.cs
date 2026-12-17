@@ -25,10 +25,20 @@ namespace NodeGuard.Services.Dashboards;
 public static class RoutingDashboardDefaults
 {
     /// <summary>
-    /// Panels that start disabled in a browser that has no saved choice ("Lite"). These were the panels
-    /// whose queries took over 10 s on a production-sized database over the dashboard's default range.
+    /// Time range the page opens with when neither the URL nor this browser says otherwise. Every panel runs
+    /// by default (Full), so the default range is kept short; for longer ranges, Lite starts with every panel
+    /// off and only the panels switched on run. Grafana keeps the range saved in routing.json.
     /// </summary>
-    public static readonly IReadOnlyList<int> LiteDisabledPanelIds = new[] { 113, 206, 800, 801, 401, 402, 3, 1, 6, 303 };
+    public const string DefaultFrom = "now-24h";
+
+    public const string DefaultTo = "now";
+
+    /// <summary>Variable values the page opens with instead of the ones saved in routing.json (Grafana keeps those).</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> VariableDefaults = new Dictionary<string, string[]>
+    {
+        // Liquidity Activity: "Above volume gate", the channels the routing engine does not classify as idle.
+        ["liquidityActivity"] = new[] { "2" },
+    };
 
     /// <summary>Auto-refresh switches itself off after this long, so a forgotten tab stops querying the database.</summary>
     public static readonly TimeSpan AutoRefreshMaxDuration = TimeSpan.FromMinutes(15);

@@ -48,7 +48,7 @@
                            OnToggle="t => TogglePanel(t.PanelId, t.Enabled)"
                            OnDisableSlowerThan="DisableSlowerThan"
                            OnEnableAll="() => ApplyPreset(FullPreset)"
-                           OnResetLite="() => ApplyPreset(LitePreset)"
+                           OnDisableAll="() => ApplyPreset(LitePreset)"
                            OnClose="() => _showPerformance = false" />
     }
 
@@ -133,8 +133,13 @@
     {
         _dashboard = DashboardService.Dashboard;
         _variables = new TemplateVariableValues(_dashboard.Variables);
-        _rawFrom = _dashboard.TimeFrom;
-        _rawTo = _dashboard.TimeTo;
+        foreach (var (name, values) in RoutingDashboardDefaults.VariableDefaults)
+        {
+            _variables.TrySelect(name, values);
+        }
+
+        _rawFrom = RoutingDashboardDefaults.DefaultFrom;
+        _rawTo = RoutingDashboardDefaults.DefaultTo;
         foreach (var panel in _dashboard.DataPanels)
         {
             _states[panel.Id] = new PanelUiState { Panel = panel };
@@ -156,6 +161,14 @@
             _display = new DisplayContext(_timeZone, FindCulture(info.Locale));
 
             _browserState = await LocalStorage.LoadStorage(RoutingDashboardDefaults.StorageKey, RoutingDashboardBrowserState.CreateDefault());
+            // Lite and Full cover every panel, including panels added to routing.json since the choice was saved.
+            _browserState.DisabledPanelIds = _browserState.Preset switch
+            {
+                LitePreset => _states.Keys.ToList(),
+                FullPreset => new List<int>(),
+                _ => _browserState.DisabledPanelIds,
+            };
+            _browserState.Preset = PresetFor(_browserState.DisabledPanelIds);
             foreach (var state in _states.Values)
             {
                 state.Enabled = !_browserState.DisabledPanelIds.Contains(state.Panel.Id);
@@ -382,13 +395,12 @@
         ScheduleSave();
     }
 
+    /// <summary>Full switches every panel on; Lite switches every panel off, so only the panels switched on afterwards run.</summary>
     private void ApplyPreset(string preset)
     {
-        var disabled = preset == LitePreset ? RoutingDashboardDefaults.LiteDisabledPanelIds.ToHashSet() : new HashSet<int>();
-        foreach (var state in _states.Values)
+        var enabled = preset != LitePreset;
+        foreach (var state in _states.Values.Where(s => s.Enabled != enabled))
         {
-            var enabled = !disabled.Contains(state.Panel.Id);
-            if (enabled == state.Enabled) continue;
             TogglePanel(state.Panel.Id, enabled);
         }
 
@@ -404,11 +416,11 @@
         }
     }
 
-    private static string PresetFor(IEnumerable<int> disabled)
+    private string PresetFor(IEnumerable<int> disabled)
     {
         var set = disabled.ToHashSet();
         if (set.Count == 0) return FullPreset;
-        return set.SetEquals(RoutingDashboardDefaults.LiteDisabledPanelIds) ? LitePreset : CustomPreset;
+        return set.IsSupersetOf(_states.Keys) ? LitePreset : CustomPreset;
     }
 
     // ---------------------------------------------------------------- auto-refresh
@@ -546,8 +558,8 @@
         }
         catch (FormatException)
         {
-            _rawFrom = _dashboard.TimeFrom;
-            _rawTo = _dashboard.TimeTo;
+            _rawFrom = RoutingDashboardDefaults.DefaultFrom;
+            _rawTo = RoutingDashboardDefaults.DefaultTo;
             return DashboardTimeRange.Resolve(_rawFrom, _rawTo, DateTime.UtcNow, _timeZone);
         }
     }

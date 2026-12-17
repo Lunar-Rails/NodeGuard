@@ -91,7 +91,7 @@ public sealed class PanelUiState
 /// <summary>Choices this browser remembers (ProtectedLocalStorage). Auto-refresh is deliberately not stored.</summary>
 public sealed class RoutingDashboardBrowserState
 {
-    public string Preset { get; set; } = "lite";
+    public string Preset { get; set; } = "full";
 
     public List<int> DisabledPanelIds { get; set; } = new();
 
@@ -103,11 +103,7 @@ public sealed class RoutingDashboardBrowserState
 
     public Dictionary<string, List<string>> Variables { get; set; } = new();
 
-    public static RoutingDashboardBrowserState CreateDefault() => new()
-    {
-        Preset = "lite",
-        DisabledPanelIds = RoutingDashboardDefaults.LiteDisabledPanelIds.ToList(),
-    };
+    public static RoutingDashboardBrowserState CreateDefault() => new();
 }
 
 public sealed record BrowserInfo(string TimeZone, string Locale);
