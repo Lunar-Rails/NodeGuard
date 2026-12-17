@@ -73,6 +73,12 @@ stop:
 test:
     dotnet test
 
+# Compares the in-app routing dashboard (/routing-dashboard) with Grafana panel by panel: the executed SQL text and
+# the returned data. Needs GRAFANA_PARITY_URL, GRAFANA_PARITY_AUTH (user:password) and
+# ROUTING_DASHBOARD_POSTGRES_CONNECTIONSTRING pointing at the database behind GRAFANA_PARITY_DATASOURCE_UID.
+routing-dashboard-parity:
+    dotnet test test/NodeGuard.Tests --filter "Category=Parity" --logger "console;verbosity=detailed"
+
 format:
     dotnet format
 
