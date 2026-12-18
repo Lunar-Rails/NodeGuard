@@ -2111,7 +2111,7 @@
             "axisColorMode": "text",
             "axisLabel": "Volume (BTC)",
             "axisPlacement": "auto",
-            "barAlignment": 1,
+            "barAlignment": 0,
             "barWidthFactor": 0.95,
             "drawStyle": "bars",
             "fillOpacity": 60,
