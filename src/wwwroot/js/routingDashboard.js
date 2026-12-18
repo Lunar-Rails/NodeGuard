@@ -139,11 +139,13 @@ function applyDirectives(node, ng) {
             if (node.min === undefined) node.min = (e) => -bound(e);
             if (node.max === undefined) node.max = (e) => bound(e);
         }
+        // A soft bound only widens the axis to include it; otherwise the axis keeps its rounded automatic end
+        // (returning null leaves ECharts' nice extent in place).
         if (ng.softMin !== null && ng.softMin !== undefined && node.min === undefined) {
-            node.min = (e) => Math.min(e.min, ng.softMin);
+            node.min = (e) => (e.min > ng.softMin ? ng.softMin : null);
         }
         if (ng.softMax !== null && ng.softMax !== undefined && node.max === undefined) {
-            node.max = (e) => Math.max(e.max, ng.softMax);
+            node.max = (e) => (e.max < ng.softMax ? ng.softMax : null);
         }
     }
     if (ng.autoPoints) node.__autoPoints = true;

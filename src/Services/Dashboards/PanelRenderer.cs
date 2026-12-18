@@ -313,13 +313,37 @@ public static class PanelRenderer
                 ["min"] = Ms(range.From),
                 ["max"] = Ms(range.To),
                 ["splitLine"] = new JsonObject { ["show"] = true, ["lineStyle"] = new JsonObject { ["opacity"] = 0.35 } },
-                ["axisLabel"] = new JsonObject { ["hideOverlap"] = true },
+                ["axisLabel"] = new JsonObject { ["hideOverlap"] = true, ["formatter"] = TimeAxisLabels(range) },
             },
             ["yAxis"] = new JsonArray(axes.Select(a => (JsonNode)a.Axis).ToArray()),
             ["series"] = series,
         };
 
         return new ChartView("timeseries", option.ToJsonString(), Legend(legendOptions, legendCalcs, legendItems));
+    }
+
+    /// <summary>
+    /// Tick labels in Grafana's formats (uPlot formatTime with systemDateFormats): HH:mm within a day, MM/DD within a
+    /// year (with the time for sub-day ticks), YYYY-MM beyond. One format per tick level, so no bare day numbers or
+    /// month names in between.
+    /// </summary>
+    private static JsonObject TimeAxisLabels(DashboardTimeRange range)
+    {
+        var span = range.To - range.From;
+        var (day, subDay) = span <= TimeSpan.FromDays(1) ? ("{HH}:{mm}", "{HH}:{mm}")
+            : span < TimeSpan.FromDays(365) ? ("{MM}/{dd}", "{MM}/{dd} {HH}:{mm}")
+            : ("{yyyy}-{MM}", "{yyyy}-{MM}");
+        return new JsonObject
+        {
+            ["year"] = day,
+            ["month"] = day,
+            ["day"] = day,
+            ["hour"] = subDay,
+            ["minute"] = subDay,
+            ["second"] = subDay,
+            ["millisecond"] = subDay,
+            ["none"] = subDay,
+        };
     }
 
     private static string Unique(string name, HashSet<string> used)
