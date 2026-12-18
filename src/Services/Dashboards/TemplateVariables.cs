@@ -55,6 +55,8 @@ public sealed class TemplateVariableDefinition
 
     public IReadOnlyList<string> DefaultValues { get; init; } = Array.Empty<string>();
 
+    public string? Description { get; init; }
+
     public string DisplayLabel => string.IsNullOrWhiteSpace(Label) ? Name : Label!;
 
     /// <summary>Whether the variable takes part in the in-app dashboard (the datasource picker does not).</summary>
@@ -89,6 +91,7 @@ public sealed class TemplateVariableDefinition
             Name = Json.String(node["name"]) ?? string.Empty,
             Type = type,
             Label = Json.String(node["label"]),
+            Description = Json.String(node["description"]),
             Multi = Json.Bool(node["multi"]) ?? false,
             IncludeAll = Json.Bool(node["includeAll"]) ?? false,
             Hidden = (Json.Int(node["hide"]) ?? 0) == 2,

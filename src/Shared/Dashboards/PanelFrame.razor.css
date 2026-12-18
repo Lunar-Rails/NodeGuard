@@ -308,7 +308,8 @@
         display: none;
     }
 
-    .rd-panel:hover .rd-panel-header .rd-icon {
+    .rd-panel:hover .rd-panel-header .rd-icon,
+    .rd-panel:hover .rd-panel-header .rd-info {
         display: inline-block;
     }
 

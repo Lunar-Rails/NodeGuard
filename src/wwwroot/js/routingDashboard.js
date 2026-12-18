@@ -253,6 +253,50 @@ export function observePanels(dotnetRef, container) {
 }
 
 let escapeHandler;
+let tip;
+
+// Descriptions (panel "i" icons, variable labels) in one floating tooltip on hover or keyboard focus. It lives on
+// <body>, so a panel's overflow does not clip it, and shows at once instead of the browser's delayed title tooltip.
+export function enableTips(root) {
+    disableTips();
+    const el = document.createElement('div');
+    Object.assign(el.style, {
+        position: 'fixed', zIndex: '2000', display: 'none', maxWidth: '420px', padding: '8px 10px', borderRadius: '6px',
+        background: '#24222f', color: '#fff', font: '12px/1.45 system-ui, sans-serif', whiteSpace: 'pre-line',
+        pointerEvents: 'none', boxShadow: '0 4px 14px rgba(0, 0, 0, .18)',
+    });
+    document.body.appendChild(el);
+    const show = (e) => {
+        const target = e.target.closest?.('[data-tip]');
+        if (!target || !root.contains(target)) return;
+        el.textContent = target.dataset.tip;
+        el.style.display = 'block';
+        const r = target.getBoundingClientRect();
+        const left = Math.min(Math.max(8, r.left + r.width / 2 - el.offsetWidth / 2), window.innerWidth - el.offsetWidth - 8);
+        const below = r.bottom + 8;
+        const top = below + el.offsetHeight > window.innerHeight - 8 ? r.top - el.offsetHeight - 8 : below;
+        el.style.left = `${left}px`;
+        el.style.top = `${top}px`;
+    };
+    const hide = (e) => {
+        if (e.target.closest?.('[data-tip]')) el.style.display = 'none';
+    };
+    root.addEventListener('mouseover', show);
+    root.addEventListener('mouseout', hide);
+    root.addEventListener('focusin', show);
+    root.addEventListener('focusout', hide);
+    tip = { root, el, show, hide };
+}
+
+function disableTips() {
+    if (!tip) return;
+    tip.root.removeEventListener('mouseover', tip.show);
+    tip.root.removeEventListener('mouseout', tip.hide);
+    tip.root.removeEventListener('focusin', tip.show);
+    tip.root.removeEventListener('focusout', tip.hide);
+    tip.el.remove();
+    tip = undefined;
+}
 
 export function watchEscape(dotnetRef) {
     if (escapeHandler) document.removeEventListener('keydown', escapeHandler);
@@ -288,4 +332,5 @@ export function dispose() {
     visibilityHandler = undefined;
     if (escapeHandler) document.removeEventListener('keydown', escapeHandler);
     escapeHandler = undefined;
+    disableTips();
 }

@@ -12,7 +12,7 @@
 
 <PageTitle>Routing dashboard</PageTitle>
 
-<div class="rd">
+<div class="rd" @ref="_root">
     <header class="rd-header">
         <div class="rd-heading">
             <h3>@_dashboard.Title</h3>
@@ -98,6 +98,7 @@
     private IJSObjectReference? _module;
     private DotNetObjectReference<RoutingDashboard>? _self;
     private ElementReference _grid;
+    private ElementReference _root;
     private readonly CancellationTokenSource _pageCancellation = new();
     private RoutingDashboardBrowserState _browserState = RoutingDashboardBrowserState.CreateDefault();
     private bool _initialized;
@@ -217,6 +218,7 @@
             _self = DotNetObjectReference.Create(this);
             _tabVisible = await _module.InvokeAsync<bool>("watchTabVisibility", _self);
             await _module.InvokeVoidAsync("watchEscape", _self);
+            await _module.InvokeVoidAsync("enableTips", _root);
             UpdateUrl();
             StateHasChanged();
             await _module.InvokeVoidAsync("observePanels", _self, _grid);

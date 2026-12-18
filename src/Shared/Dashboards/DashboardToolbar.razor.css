@@ -170,3 +170,21 @@
 .rd-multi-menu label:hover {
     background: #f5f3ff;
 }
+
+.rd-info {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    margin-left: 3px;
+    border-radius: 50%;
+    border: 1px solid #bdb9cf;
+    color: #7a7789;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 11px;
+    text-align: center;
+    text-transform: none;
+    letter-spacing: 0;
+    vertical-align: 1px;
+    cursor: help;
+}

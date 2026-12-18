@@ -3,10 +3,10 @@
 
 <section class="rd-panel @StatusClass @(Maximized ? "viewed" : null)" style="@Style" data-panel-id="@State.Panel.Id">
     <header class="rd-panel-header">
-        <span class="rd-panel-title" title="@(State.Panel.Description ?? Title)">@Title</span>
+        <span class="rd-panel-title" title="@Title">@Title</span>
         @if (!string.IsNullOrWhiteSpace(State.Panel.Description))
         {
-            <span class="rd-info" title="@State.Panel.Description">i</span>
+            <span class="rd-info" tabindex="0" data-tip="@State.Panel.Description">i</span>
         }
         <span class="rd-badge @BadgeClass" title="@BadgeTitle">@State.Badge</span>
         @if (State.Enabled)

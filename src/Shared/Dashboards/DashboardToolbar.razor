@@ -25,7 +25,13 @@
     {
         var selected = Variables.SelectedFor(definition.Name);
         <div class="rd-group">
-            <label class="rd-label">@definition.DisplayLabel</label>
+            <label class="rd-label">
+                @definition.DisplayLabel
+                @if (!string.IsNullOrWhiteSpace(definition.Description))
+                {
+                    <span class="rd-info" tabindex="0" data-tip="@definition.Description">i</span>
+                }
+            </label>
             @if (definition.Type == "textbox")
             {
                 <input class="rd-input rd-number" type="number" value="@selected.FirstOrDefault()"
