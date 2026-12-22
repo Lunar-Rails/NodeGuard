@@ -17,9 +17,6 @@
  *
  */
 
-using System.Diagnostics;
-using System.Diagnostics.Metrics;
-
 namespace NodeGuard.Services.Dashboards;
 
 public static class RoutingDashboardDefaults
@@ -65,19 +62,4 @@ public static class RoutingDashboardDefaults
 
     /// <summary>Panel width assumed when the browser has not reported one yet (px).</summary>
     public const int FallbackPanelWidth = 1200;
-}
-
-public static class RoutingDashboardTelemetry
-{
-    public const string Name = "NodeGuard.RoutingDashboard";
-
-    public static readonly ActivitySource ActivitySource = new(Name);
-
-    public static readonly Meter Meter = new(Name);
-
-    public static readonly Histogram<double> PanelDuration =
-        Meter.CreateHistogram<double>("routing_dashboard.panel.duration", "ms", "Time to load one routing dashboard panel (queue + queries + processing)");
-
-    public static readonly Histogram<double> QueryDuration =
-        Meter.CreateHistogram<double>("routing_dashboard.query.duration", "ms", "Database time of one routing dashboard query");
 }

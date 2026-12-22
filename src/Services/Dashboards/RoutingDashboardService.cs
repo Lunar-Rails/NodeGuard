@@ -97,10 +97,6 @@ public sealed class RoutingDashboardService
     public async Task<PanelResult> RunPanelAsync(GrafanaPanel panel, PanelRequest request, CancellationToken cancellationToken)
     {
         var total = Stopwatch.StartNew();
-        using var activity = RoutingDashboardTelemetry.ActivitySource.StartActivity("routing_dashboard.panel");
-        activity?.SetTag("panel.id", panel.Id);
-        activity?.SetTag("panel.title", panel.Title);
-
         var query = await QueryPanelAsync(panel, request, cancellationToken);
         var processing = Stopwatch.StartNew();
         var errors = query.Errors.ToList();
@@ -121,10 +117,6 @@ public sealed class RoutingDashboardService
         var dbMs = targetRuns.Sum(r => r.DbMs);
         var totalMs = total.Elapsed.TotalMilliseconds;
         var error = errors.Count > 0 ? string.Join("; ", errors) : null;
-        RoutingDashboardTelemetry.PanelDuration.Record(totalMs, new KeyValuePair<string, object?>("panel.id", panel.Id));
-        activity?.SetTag("panel.rows", targetRuns.Sum(r => r.Rows));
-        activity?.SetTag("panel.db_ms", dbMs);
-        if (error is not null) activity?.SetStatus(ActivityStatusCode.Error, error);
         _logger.LogInformation("Routing dashboard panel {PanelId} '{PanelTitle}' loaded in {TotalMs:0} ms (db {DbMs:0} ms, {Rows} rows){Error}",
             panel.Id, panel.Title, totalMs, dbMs, targetRuns.Sum(r => r.Rows), error is null ? string.Empty : " with errors: " + error);
 
@@ -221,7 +213,6 @@ public sealed class RoutingDashboardService
         {
             var execution = await _executor.ExecuteAsync(expanded.Sql, cancellationToken);
             var queueMs = Math.Max(0, queued.Elapsed.TotalMilliseconds - execution.Duration.TotalMilliseconds);
-            RoutingDashboardTelemetry.QueryDuration.Record(execution.Duration.TotalMilliseconds);
             var frame = SqlResultConverter.ToFrame(execution.Result);
             frame.Meta.ExecutedQueryString = expanded.Sql;
             frame.RefId = target.RefId;

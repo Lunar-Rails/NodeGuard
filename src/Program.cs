@@ -556,7 +556,6 @@ namespace NodeGuard
                         .AddAspNetCoreInstrumentation()
                         .AddRuntimeInstrumentation()
                         .AddMeter(SparkGuardrails.MeterName)
-                        .AddMeter(RoutingDashboardTelemetry.Name)
                         .AddOtlpExporter(options =>
                         {
                             options.Protocol = OtlpExportProtocol.Grpc;
@@ -568,7 +567,6 @@ namespace NodeGuard
                         .SetResourceBuilder(ResourceBuilder.CreateEmpty().AddEnvironmentVariableDetector())
                         // Add tracing of the AspNetCore instrumentation library
                         .AddAspNetCoreInstrumentation()
-                        .AddSource(RoutingDashboardTelemetry.Name)
                         .AddOtlpExporter(options =>
                         {
                             options.Protocol = OtlpExportProtocol.Grpc;
