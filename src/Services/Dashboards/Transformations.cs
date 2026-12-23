@@ -22,13 +22,10 @@ using System.Text.Json.Nodes;
 
 namespace NodeGuard.Services.Dashboards;
 
-/// <summary>
-/// Port of the Grafana transformations the dashboard uses: calculateField (binary mode), organize,
-/// groupingToMatrix and partitionByValues.
-/// </summary>
+/// <summary>Port of the Grafana transformations the dashboard uses: groupingToMatrix and partitionByValues.</summary>
 public static class Transformations
 {
-    public static readonly IReadOnlySet<string> Supported = new HashSet<string> { "calculateField", "organize", "groupingToMatrix", "partitionByValues" };
+    public static readonly IReadOnlySet<string> Supported = new HashSet<string> { "groupingToMatrix", "partitionByValues" };
 
     public static List<DataFrame> Apply(IReadOnlyList<GrafanaTransformation> transformations, List<DataFrame> frames)
     {
@@ -37,189 +34,10 @@ public static class Transformations
             if (transformation.Disabled) continue;
             frames = transformation.Id switch
             {
-                "calculateField" => CalculateField(transformation.Options, frames),
-                "organize" => Organize(transformation.Options, frames),
                 "groupingToMatrix" => GroupingToMatrix(transformation.Options, frames),
                 "partitionByValues" => PartitionByValues(transformation.Options, frames),
                 _ => throw new DashboardQueryException($"Unsupported transformation '{transformation.Id}'"),
             };
-        }
-
-        return frames;
-    }
-
-    /// <summary>calculateField, binary operation mode with a fixed or field operand.</summary>
-    public static List<DataFrame> CalculateField(JsonObject options, List<DataFrame> frames)
-    {
-        var mode = Json.String(options["mode"]) ?? "reduceRow";
-        if (mode != "binary")
-        {
-            throw new DashboardQueryException($"Unsupported calculateField mode '{mode}'");
-        }
-
-        var binary = options["binary"] as JsonObject ?? new JsonObject();
-        var fieldNames = frames.SelectMany(f => f.Fields.Select(x => x.Name)).ToList();
-        var left = Operand(binary["left"], fieldNames);
-        var right = Operand(binary["right"], fieldNames);
-        var op = Json.String(binary["operator"]) ?? "+";
-        var alias = Json.String(options["alias"]);
-        var replaceFields = Json.Bool(options["replaceFields"]) ?? false;
-        var name = !string.IsNullOrEmpty(alias) ? alias! : BinaryName(left, right, op);
-
-        var output = new List<DataFrame>();
-        foreach (var frame in frames)
-        {
-            var leftValues = Values(frame, left, frames);
-            var rightValues = Values(frame, right, frames);
-            if (leftValues is null || rightValues is null)
-            {
-                if (!replaceFields) output.Add(frame);
-                continue;
-            }
-
-            var values = new List<object?>(leftValues.Count);
-            for (var i = 0; i < leftValues.Count; i++)
-            {
-                values.Add(BinaryOperation(op, leftValues[i], rightValues[i]));
-            }
-
-            var field = new DataField(name, DataFieldType.Number, values);
-            if (!string.IsNullOrEmpty(alias)) field.Config.Raw["displayName"] = alias;
-            if (replaceFields)
-            {
-                var time = frame.Fields.FirstOrDefault(f => f.Type == DataFieldType.Time);
-                frame.Fields = time is not null && Json.Bool(options["timeSeries"]) != false
-                    ? new List<DataField> { time, field }
-                    : new List<DataField> { field };
-            }
-            else
-            {
-                frame.Fields.Add(field);
-            }
-
-            output.Add(frame);
-        }
-
-        return output;
-    }
-
-    private sealed record BinaryOperand(string? FieldName, string? Fixed);
-
-    private static BinaryOperand Operand(JsonNode? node, List<string> fieldNames)
-    {
-        if (node is JsonValue)
-        {
-            var text = Json.String(node) ?? string.Empty;
-            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _) || fieldNames.Contains(text))
-            {
-                return new BinaryOperand(text, null);
-            }
-
-            return new BinaryOperand(null, text);
-        }
-
-        var matcherName = Json.String(node?["matcher"]?["options"]);
-        var fixedValue = Json.String(node?["fixed"]);
-        return Json.String(node?["matcher"]?["id"]) == "byName" ? new BinaryOperand(matcherName, null) : new BinaryOperand(null, fixedValue ?? matcherName);
-    }
-
-    private static string BinaryName(BinaryOperand left, BinaryOperand right, string op)
-    {
-        var l = left.FieldName ?? left.Fixed ?? string.Empty;
-        var r = right.FieldName ?? right.Fixed ?? string.Empty;
-        if (l.Contains('$') || r.Contains('$')) return string.Empty;
-        return l.Length > 0 && r.Length > 0 ? $"{l} {op} {r}" : string.Empty;
-    }
-
-    private static List<object?>? Values(DataFrame frame, BinaryOperand operand, IReadOnlyList<DataFrame> allFrames)
-    {
-        if (operand.FieldName is { } name)
-        {
-            foreach (var field in frame.Fields)
-            {
-                if (name == FieldDisplayNames.Get(field, frame, allFrames))
-                {
-                    return field.Type == DataFieldType.Boolean
-                        ? field.Values.Select(v => (object?)(v is true ? 1.0 : 0.0)).ToList()
-                        : field.Values;
-                }
-            }
-        }
-
-        var text = operand.Fixed ?? operand.FieldName;
-        if (text is not null && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var constant))
-        {
-            return Enumerable.Repeat((object?)constant, frame.Length).ToList();
-        }
-
-        return null;
-    }
-
-    /// <summary>JavaScript arithmetic on possibly-null operands (null coerces to 0).</summary>
-    private static object? BinaryOperation(string op, object? left, object? right)
-    {
-        var a = ToJsNumber(left);
-        var b = ToJsNumber(right);
-        return op switch
-        {
-            "+" => a + b,
-            "-" => a - b,
-            "*" => a * b,
-            "/" => a / b,
-            "%" => a % b,
-            "^" => Math.Pow(a, b),
-            _ => throw new DashboardQueryException($"Unsupported binary operator '{op}'"),
-        };
-    }
-
-    private static double ToJsNumber(object? value) => value switch
-    {
-        null => 0,
-        double d => d,
-        bool b => b ? 1 : 0,
-        string s => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed : double.NaN,
-        DateTime t => (t - DateTime.UnixEpoch).TotalMilliseconds,
-        _ => double.NaN,
-    };
-
-    /// <summary>organize: exclude/include by name, reorder, rename.</summary>
-    public static List<DataFrame> Organize(JsonObject options, List<DataFrame> frames)
-    {
-        var exclude = (options["excludeByName"] as JsonObject)?.Where(kv => Json.Bool(kv.Value) == true).Select(kv => kv.Key).ToHashSet() ?? new HashSet<string>();
-        var include = (options["includeByName"] as JsonObject)?.Where(kv => Json.Bool(kv.Value) == true).Select(kv => kv.Key).ToHashSet() ?? new HashSet<string>();
-        var index = (options["indexByName"] as JsonObject)?.ToDictionary(kv => kv.Key, kv => Json.Int(kv.Value) ?? int.MaxValue) ?? new Dictionary<string, int>();
-        var rename = (options["renameByName"] as JsonObject)?.ToDictionary(kv => kv.Key, kv => Json.String(kv.Value) ?? string.Empty) ?? new Dictionary<string, string>();
-
-        foreach (var frame in frames)
-        {
-            var fields = frame.Fields.Where(f =>
-            {
-                var name = FieldDisplayNames.Get(f, frame, frames);
-                if (include.Count > 0 && !include.Contains(name) && !include.Contains(f.Name)) return false;
-                return !exclude.Contains(name) && !exclude.Contains(f.Name);
-            }).ToList();
-
-            if (index.Count > 0)
-            {
-                fields = fields
-                    .Select((f, i) => (f, i))
-                    .OrderBy(x => index.TryGetValue(FieldDisplayNames.Get(x.f, frame, frames), out var order) ? order : int.MaxValue)
-                    .ThenBy(x => x.i)
-                    .Select(x => x.f)
-                    .ToList();
-            }
-
-            foreach (var field in fields)
-            {
-                var name = FieldDisplayNames.Get(field, frame, frames);
-                if (rename.TryGetValue(name, out var newName) && newName.Length > 0)
-                {
-                    field.Config.Raw["displayName"] = newName;
-                    field.State.DisplayName = null;
-                }
-            }
-
-            frame.Fields = fields;
         }
 
         return frames;

@@ -103,12 +103,6 @@ public sealed class DashboardDefinitionProvider
 
             foreach (var target in panel.Targets)
             {
-                if (target.IsExpression)
-                {
-                    if (target.ExpressionType != "math") problems.Add($"{where}: expression type '{target.ExpressionType}'");
-                    continue;
-                }
-
                 if (target.RawSql is null)
                 {
                     problems.Add($"{where}: target {target.RefId} has no raw SQL");
@@ -134,10 +128,6 @@ public sealed class DashboardDefinitionProvider
                 if (!Transformations.Supported.Contains(transformation.Id))
                 {
                     problems.Add($"{where}: transformation '{transformation.Id}'");
-                }
-                else if (transformation.Id == "calculateField" && Json.String(transformation.Options["mode"]) != "binary")
-                {
-                    problems.Add($"{where}: calculateField mode '{Json.String(transformation.Options["mode"])}'");
                 }
             }
 

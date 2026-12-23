@@ -108,64 +108,6 @@ public class SqlFramingTests
     }
 }
 
-public class ServerSideExpressionsTests
-{
-    [Fact]
-    public void NumberTable_DividedByConstant_KeepsLabels()
-    {
-        var sql = new DataFrame(string.Empty, new List<DataField>
-        {
-            new("Name", DataFieldType.String, new List<object?> { "alice", "bob" }),
-            new("total", DataFieldType.Number, new List<object?> { 250_000_000_000.0, 50_000_000_000.0 }),
-        });
-        var vars = new Dictionary<string, List<ServerSideExpressions.SseValue>> { ["A"] = ServerSideExpressions.Convert(new[] { sql }) };
-
-        var frames = ServerSideExpressions.EvaluateMath("Node", "$A/100000000000", vars);
-
-        frames.Should().HaveCount(2);
-        frames[0].Fields[0].Name.Should().Be("Node");
-        frames[0].Fields[0].Labels.Should().Equal(new Dictionary<string, string> { ["Name"] = "alice" });
-        frames[0].Fields[0].Values.Should().Equal(2.5);
-        frames[1].Fields[0].Values.Should().Equal(0.5);
-    }
-
-    [Fact]
-    public void Series_JoinOnTime()
-    {
-        var t0 = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
-        DataFrame Series(params double?[] values) => new(string.Empty, new List<DataField>
-        {
-            new("time", DataFieldType.Time, values.Select((_, i) => (object?)t0.AddHours(i)).ToList()),
-            new("value", DataFieldType.Number, values.Select(v => (object?)v).ToList()),
-        });
-
-        var vars = new Dictionary<string, List<ServerSideExpressions.SseValue>>
-        {
-            ["A"] = ServerSideExpressions.Convert(new[] { Series(1, 3, null) }),
-            ["B"] = ServerSideExpressions.Convert(new[] { Series(4, 4, 4) }),
-        };
-
-        var frames = ServerSideExpressions.EvaluateMath("%", "(1-$A/$B)", vars);
-
-        frames.Should().ContainSingle();
-        frames[0].Fields.Select(f => f.Name).Should().Equal("Time", "%");
-        frames[0].Fields[1].Values.Should().Equal(0.75, 0.25, null);
-    }
-
-    [Fact]
-    public void Ratio_OfTwoSingleNumbers()
-    {
-        DataFrame Single(double v) => new(string.Empty, new List<DataField> { new("v", DataFieldType.Number, new List<object?> { v }) });
-        var vars = new Dictionary<string, List<ServerSideExpressions.SseValue>>
-        {
-            ["A"] = ServerSideExpressions.Convert(new[] { Single(1) }),
-            ["B"] = ServerSideExpressions.Convert(new[] { Single(4) }),
-        };
-
-        ServerSideExpressions.EvaluateMath("C", "($A/$B)*100", vars)[0].Fields[0].Values.Should().Equal(25.0);
-    }
-}
-
 public class RoutingDashboardServiceTests
 {
     private sealed class FixedResultExecutor : IDashboardQueryExecutor
@@ -179,14 +121,13 @@ public class RoutingDashboardServiceTests
     }
 
     [Fact]
-    public async Task MathOverSeveralNodes_ReturnsOneLabelledNumberPerNode()
+    public async Task PerNodePanel_ShowsOneTilePerNode()
     {
-        // Panel 2 sums missed fees per node and divides by 1e11 in the "Node" expression.
         var result = new RawSqlResult();
-        result.Columns.Add(new RawSqlColumn("sum", 1700));
+        result.Columns.Add(new RawSqlColumn("missed_btc", 701));
         result.Columns.Add(new RawSqlColumn("ManagedNodeName", 25));
-        result.Rows.Add(new[] { "250000000000", "alice" });
-        result.Rows.Add(new[] { "50000000000", "bob" });
+        result.Rows.Add(new[] { "2.5", "alice" });
+        result.Rows.Add(new[] { "0.5", "bob" });
         var service = new RoutingDashboardService(new DashboardDefinitionProvider(), new FixedResultExecutor(result),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<RoutingDashboardService>.Instance);
         var panel = service.Dashboard.DataPanels.Single(p => p.Id == 2);
@@ -194,38 +135,17 @@ public class RoutingDashboardServiceTests
         variables.SetQueryOptions("node", new[] { new VariableOption("alice", "pk-alice"), new VariableOption("bob", "pk-bob") });
         var range = DashboardTimeRange.Resolve("now-7d", "now", DateTime.UtcNow);
 
-        var query = await service.QueryPanelAsync(panel, new PanelRequest(range, variables, 1000, DisplayContext.Default), CancellationToken.None);
+        var panelResult = await service.RunPanelAsync(panel, new PanelRequest(range, variables, 1000, DisplayContext.Default), CancellationToken.None);
 
-        query.Errors.Should().BeEmpty();
-        var node = query.FramesByRefId["Node"];
-        node.Select(f => f.Fields[0].Labels!["ManagedNodeName"]).Should().Equal("alice", "bob");
-        node.Select(f => f.Fields[0].Values[0]).Should().Equal(2.5, 0.5);
+        panelResult.Error.Should().BeNull();
+        var items = panelResult.View.Should().BeOfType<StatView>().Subject.Items;
+        items.Select(i => i.Title).Should().Equal("alice", "bob");
+        items.Select(i => i.Value).Should().Equal("₿2.50000000", "₿0.50000000");
     }
 }
 
 public class TransformationsTests
 {
-    [Fact]
-    public void CalculateFieldThenOrganize_LikeThePieCharts()
-    {
-        var frame = new DataFrame(string.Empty, new List<DataField>
-        {
-            new("from", DataFieldType.String, new List<object?> { "a", "b" }),
-            new("sum", DataFieldType.Number, new List<object?> { 100_000_000_000.0, 50_000_000_000.0 }),
-        });
-        var calc = JsonNode.Parse("""{"binary":{"left":{"matcher":{"id":"byName","options":"sum"}},"operator":"/","right":{"fixed":"100000000000"}},"mode":"binary","replaceFields":false}""")!.AsObject();
-        var organize = JsonNode.Parse("""{"excludeByName":{"sum":true},"includeByName":{},"indexByName":{},"renameByName":{}}""")!.AsObject();
-
-        var result = Transformations.Apply(new[]
-        {
-            new GrafanaTransformation("calculateField", calc, false),
-            new GrafanaTransformation("organize", organize, false),
-        }, new List<DataFrame> { frame });
-
-        result[0].Fields.Select(f => f.Name).Should().Equal("from", "sum / 100000000000");
-        result[0].Fields[1].Values.Should().Equal(1.0, 0.5);
-    }
-
     [Fact]
     public void GroupingToMatrix_PivotsWithNullForEmpty()
     {

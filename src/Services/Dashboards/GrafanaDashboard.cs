@@ -204,28 +204,14 @@ public sealed class GrafanaTarget
 
     public bool Hide { get; init; }
 
-    /// <summary>True for server-side expressions (datasource "__expr__").</summary>
-    public bool IsExpression { get; init; }
-
-    /// <summary>Expression type ("math", "reduce", ...), only for expressions.</summary>
-    public string? ExpressionType { get; init; }
-
-    public string? Expression { get; init; }
-
     public static GrafanaTarget Parse(JsonObject node)
     {
-        var dsType = Json.String(node["datasource"]?["type"]);
-        var dsUid = Json.String(node["datasource"]?["uid"]);
-        var isExpression = dsType == "__expr__" || dsUid == "__expr__" || (node["rawSql"] is null && node["expression"] is not null);
         return new GrafanaTarget
         {
             RefId = Json.String(node["refId"]) ?? "A",
             RawSql = Json.String(node["rawSql"]),
             Format = Json.String(node["format"]) ?? "time_series",
             Hide = Json.Bool(node["hide"]) ?? false,
-            IsExpression = isExpression,
-            ExpressionType = isExpression ? Json.String(node["type"]) : null,
-            Expression = isExpression ? Json.String(node["expression"]) : null,
         };
     }
 }

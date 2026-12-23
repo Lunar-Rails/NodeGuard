@@ -36,8 +36,8 @@ public sealed record PanelResult(PanelView View, IReadOnlyList<TargetRun> Target
 
 /// <summary>
 /// Runs a panel of the routing dashboard the way Grafana does: interpolate variables, expand macros, run the
-/// SQL, frame the results, evaluate server-side expressions, apply transformations and field overrides, and
-/// render a <see cref="PanelView"/>.
+/// SQL, frame the results, apply transformations and field overrides, and render a
+/// <see cref="PanelView"/>.
 /// </summary>
 public sealed class RoutingDashboardService
 {
@@ -124,15 +124,14 @@ public sealed class RoutingDashboardService
     }
 
     /// <summary>
-    /// The Grafana backend half of a panel: SQL targets and server-side expressions, returning the frames
-    /// Grafana's /api/ds/query would return (before transformations and field config).
+    /// The Grafana backend half of a panel: runs its SQL and returns the frames Grafana's /api/ds/query would
+    /// return (before transformations and field config).
     /// </summary>
     public async Task<PanelQueryResult> QueryPanelAsync(GrafanaPanel panel, PanelRequest request, CancellationToken cancellationToken)
     {
         var resolution = panel.MaxDataPoints ?? Math.Max(1, request.WidthPx);
         var intervalMs = GrafanaTime.CalculateIntervalMs(request.TimeRange.From, request.TimeRange.To, resolution, panel.Interval);
-        var hasExpressions = panel.Targets.Any(t => t.IsExpression);
-        var sqlTargets = panel.Targets.Where(t => !t.IsExpression && t.RawSql is not null && (hasExpressions || !t.Hide)).ToList();
+        var sqlTargets = panel.Targets.Where(t => t.RawSql is not null && !t.Hide).ToList();
 
         // Interpolate before the first await: the variables object belongs to the page and may change afterwards.
         var context = new MacroContext(request.TimeRange.From, request.TimeRange.To, intervalMs, DateTime.UtcNow);
@@ -152,51 +151,8 @@ public sealed class RoutingDashboardService
         var runs = await Task.WhenAll(prepared.Select(p => RunTargetAsync(p.Target, p.Expanded, p.Error, request, cancellationToken)));
         var processing = Stopwatch.StartNew();
         var errors = runs.Where(r => r.Run.Error is not null).Select(r => $"{r.Run.RefId}: {r.Run.Error}").ToList();
-        var sqlFrames = runs.ToDictionary(r => r.Run.RefId, r => r.Frames);
-
-        var expressionFrames = new Dictionary<string, List<DataFrame>>();
-        if (hasExpressions)
-        {
-            var vars = new Dictionary<string, List<ServerSideExpressions.SseValue>>();
-            foreach (var (refId, frames) in sqlFrames)
-            {
-                try
-                {
-                    vars[refId] = ServerSideExpressions.Convert(frames);
-                }
-                catch (DashboardQueryException e)
-                {
-                    errors.Add($"{refId}: {e.Message}");
-                }
-            }
-
-            foreach (var target in panel.Targets.Where(t => t.IsExpression))
-            {
-                try
-                {
-                    var values = ServerSideExpressions.EvaluateMathValues(target.Expression ?? string.Empty, vars);
-                    expressionFrames[target.RefId] = ServerSideExpressions.ToFrames(target.RefId, values);
-                    vars[target.RefId] = values;
-                }
-                catch (DashboardQueryException e)
-                {
-                    errors.Add($"{target.RefId}: {e.Message}");
-                }
-            }
-        }
-
-        var responseFrames = new List<DataFrame>();
-        var byRefId = new Dictionary<string, List<DataFrame>>();
-        foreach (var target in panel.Targets)
-        {
-            var frames = target.IsExpression
-                ? expressionFrames.GetValueOrDefault(target.RefId)
-                : sqlFrames.GetValueOrDefault(target.RefId);
-            if (frames is null || target.Hide) continue;
-            byRefId[target.RefId] = frames;
-            responseFrames.AddRange(frames);
-        }
-
+        var byRefId = runs.ToDictionary(r => r.Run.RefId, r => r.Frames);
+        var responseFrames = runs.SelectMany(r => r.Frames).ToList();
         return new PanelQueryResult(byRefId, responseFrames, runs.Select(r => r.Run).ToList(), errors, intervalMs, processing.Elapsed.TotalMilliseconds);
     }
 

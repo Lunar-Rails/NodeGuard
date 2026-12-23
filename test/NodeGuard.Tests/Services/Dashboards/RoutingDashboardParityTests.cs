@@ -124,11 +124,10 @@ public class RoutingDashboardParityTests
     private static async Task<JsonObject> QueryGrafanaAsync(HttpClient http, string url, string datasourceUid, GrafanaPanel panel,
         TemplateVariableValues variables, DashboardTimeRange range, long intervalMs)
     {
-        var hasExpressions = panel.Targets.Any(t => t.IsExpression);
         var queries = new JsonArray();
         foreach (var target in panel.Targets)
         {
-            if (target.Hide && !hasExpressions) continue;
+            if (target.Hide) continue;
             var query = new JsonObject
             {
                 ["refId"] = target.RefId,
@@ -136,20 +135,11 @@ public class RoutingDashboardParityTests
                 ["maxDataPoints"] = Resolution,
                 ["hide"] = target.Hide,
             };
-            if (target.IsExpression)
-            {
-                query["datasource"] = new JsonObject { ["type"] = "__expr__", ["uid"] = "__expr__" };
-                query["type"] = target.ExpressionType;
-                query["expression"] = target.Expression;
-            }
-            else
-            {
-                query["datasource"] = new JsonObject { ["type"] = "grafana-postgresql-datasource", ["uid"] = datasourceUid };
-                query["rawSql"] = variables.InterpolateSql(target.RawSql!);
-                query["format"] = target.Format;
-                query["rawQuery"] = true;
-                query["editorMode"] = "code";
-            }
+            query["datasource"] = new JsonObject { ["type"] = "grafana-postgresql-datasource", ["uid"] = datasourceUid };
+            query["rawSql"] = variables.InterpolateSql(target.RawSql!);
+            query["format"] = target.Format;
+            query["rawQuery"] = true;
+            query["editorMode"] = "code";
 
             queries.Add(query);
         }
@@ -181,7 +171,7 @@ public class RoutingDashboardParityTests
             var theirFrames = (result?["frames"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
             var myFrames = mine.FramesByRefId.TryGetValue(refId, out var f) ? f : new List<DataFrame>();
             var target = panel.Targets.FirstOrDefault(t => t.RefId == refId);
-            if (target is { IsExpression: false } && theirFrames.FirstOrDefault()?["schema"]?["meta"]?["executedQueryString"] is { } executed)
+            if (theirFrames.FirstOrDefault()?["schema"]?["meta"]?["executedQueryString"] is { } executed)
             {
                 var mySql = mine.Targets.FirstOrDefault(t => t.RefId == refId)?.ExecutedSql;
                 var theirSql = Json.String(executed) ?? string.Empty;
