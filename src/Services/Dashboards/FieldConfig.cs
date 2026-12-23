@@ -53,11 +53,7 @@ public sealed class FieldConfig
 
     public string? DisplayName => Json.String(Raw["displayName"]);
 
-    public string? DisplayNameFromDS => Json.String(Raw["displayNameFromDS"]);
-
     public string? NoValue => Json.String(Raw["noValue"]);
-
-    public bool FieldMinMax => Json.Bool(Raw["fieldMinMax"]) ?? false;
 
     public string? ColorMode => Json.String(Raw["color"]?["mode"]);
 
@@ -113,8 +109,6 @@ public sealed record ThresholdStep(double Value, string Color);
 
 public sealed class ThresholdsConfig
 {
-    public string Mode { get; init; } = "absolute";
-
     public List<ThresholdStep> Steps { get; init; } = new();
 
     public static ThresholdsConfig? From(JsonNode? node)
@@ -130,29 +124,12 @@ public sealed class ThresholdsConfig
             }
         }
 
-        return new ThresholdsConfig { Mode = Json.String(obj["mode"]) ?? "absolute", Steps = steps };
+        return new ThresholdsConfig { Steps = steps };
     }
 
-    /// <summary>Grafana's getActiveThresholdForValue.</summary>
-    public ThresholdStep? ActiveFor(double value, double percent)
-    {
-        if (Steps.Count == 0) return null;
-        var compare = Mode == "percentage" ? percent * 100 : value;
-        var active = Steps[0];
-        for (var i = 1; i < Steps.Count; i++)
-        {
-            if (compare >= Steps[i].Value)
-            {
-                active = Steps[i];
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        return active;
-    }
+    /// <summary>Grafana's getActiveThresholdForValue: the last step reached before one that is not.</summary>
+    public ThresholdStep? ActiveFor(double value) =>
+        Steps.Count == 0 ? null : Steps.Skip(1).TakeWhile(s => value >= s.Value).LastOrDefault() ?? Steps[0];
 }
 
 /// <summary>Tolerant readers for loosely typed Grafana JSON.</summary>

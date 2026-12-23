@@ -170,10 +170,7 @@ public sealed class RoutingDashboardService
             var execution = await _executor.ExecuteAsync(expanded.Sql, cancellationToken);
             var queueMs = Math.Max(0, queued.Elapsed.TotalMilliseconds - execution.Duration.TotalMilliseconds);
             var frame = SqlResultConverter.ToFrame(execution.Result);
-            frame.Meta.ExecutedQueryString = expanded.Sql;
-            frame.RefId = target.RefId;
             var processed = SqlFraming.Process(frame, target.Format, expanded.Fill, request.TimeRange.From, request.TimeRange.To);
-            processed.RefId = target.RefId;
             return (new TargetRun(target.RefId, expanded.Sql, execution.Duration.TotalMilliseconds, queueMs, execution.Result.Rows.Count, null),
                 new List<DataFrame> { processed });
         }

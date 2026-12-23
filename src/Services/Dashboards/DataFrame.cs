@@ -69,8 +69,6 @@ public sealed class DataField
 
     public int Length => Values.Count;
 
-    public bool IsNumeric => Type == DataFieldType.Number;
-
     public double? NumberAt(int index)
     {
         return Values[index] switch
@@ -81,8 +79,6 @@ public sealed class DataField
             _ => null,
         };
     }
-
-    public DateTime? TimeAt(int index) => Values[index] as DateTime?;
 
     public DataField CloneEmpty()
     {
@@ -121,23 +117,6 @@ public readonly record struct NumericRange(double? Min, double? Max)
     public double Delta => (Max ?? 0) - (Min ?? 0);
 }
 
-public sealed class FrameMeta
-{
-    public string? ExecutedQueryString { get; set; }
-
-    /// <summary>Grafana dataplane frame type ("timeseries-wide", "numeric-multi", ...) or null.</summary>
-    public string? Type { get; set; }
-
-    public List<string> Notices { get; set; } = new();
-
-    public FrameMeta Clone() => new()
-    {
-        ExecutedQueryString = ExecutedQueryString,
-        Type = Type,
-        Notices = new List<string>(Notices),
-    };
-}
-
 public sealed class DataFrame
 {
     public DataFrame(string? name = null, List<DataField>? fields = null)
@@ -148,22 +127,9 @@ public sealed class DataFrame
 
     public string? Name { get; set; }
 
-    public string? RefId { get; set; }
-
     public List<DataField> Fields { get; set; }
 
-    public FrameMeta Meta { get; set; } = new();
-
     public int Length => Fields.Count == 0 ? 0 : Fields[0].Length;
-
-    public DataFrame Clone()
-    {
-        return new DataFrame(Name, Fields.Select(f => f.Clone()).ToList())
-        {
-            RefId = RefId,
-            Meta = Meta.Clone(),
-        };
-    }
 }
 
 /// <summary>

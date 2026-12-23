@@ -23,15 +23,8 @@ using System.Text.RegularExpressions;
 
 namespace NodeGuard.Services.Dashboards;
 
-public enum FillMode
-{
-    Null,
-    Previous,
-    Value,
-}
-
 /// <summary>Gap filling requested by a <c>$__timeGroup(col, interval, fill)</c> macro.</summary>
-public sealed record FillMissing(FillMode Mode, double Value, TimeSpan Interval);
+public sealed record FillMissing(double Value, TimeSpan Interval);
 
 public sealed record MacroContext(DateTime From, DateTime To, long IntervalMs, DateTime NowUtc);
 
@@ -61,8 +54,6 @@ public static class SqlMacroEngine
         // sqleng.Interpolate: global substitutions, before comments are stripped.
         sql = sql.Replace("$__interval_ms", context.IntervalMs.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         sql = sql.Replace("$__interval", GrafanaTime.FormatInterval(context.IntervalMs), StringComparison.Ordinal);
-        sql = sql.Replace("$__unixEpochFrom()", UnixSeconds(context.From).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-        sql = sql.Replace("$__unixEpochTo()", UnixSeconds(context.To).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
         // postgresMacroEngine.Interpolate
         sql = StripComments(sql);
@@ -123,10 +114,6 @@ public static class SqlMacroEngine
     {
         switch (name)
         {
-            case "__time":
-                return $"{args[0]} AS \"time\"";
-            case "__timeEpoch":
-                return $"extract(epoch from {args[0]}) as \"time\"";
             case "__timeFilter":
                 return $"{args[0]} BETWEEN '{GrafanaTime.FormatRfc3339Nano(context.From)}' AND '{GrafanaTime.FormatRfc3339Nano(context.To)}'";
             case "__timeFrom":
@@ -134,7 +121,6 @@ public static class SqlMacroEngine
             case "__timeTo":
                 return $"'{GrafanaTime.FormatRfc3339Nano(context.To)}'";
             case "__timeGroup":
-            case "__unixEpochGroup":
                 {
                     if (args.Length < 2)
                     {
@@ -153,51 +139,18 @@ public static class SqlMacroEngine
 
                     if (args.Length == 3)
                     {
-                        fill = SetupFill(interval, args[2]);
+                        fill = double.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                            ? new FillMissing(value, interval)
+                            : throw new DashboardQueryException($"error parsing fill value {args[2]}");
                     }
 
                     var seconds = GrafanaTime.FormatGoFloat(interval.TotalSeconds);
-                    return name == "__timeGroup"
-                        ? $"floor(extract(epoch from {args[0]})/{seconds})*{seconds}"
-                        : $"floor(({args[0]})/{seconds})*{seconds}";
+                    return $"floor(extract(epoch from {args[0]})/{seconds})*{seconds}";
                 }
             case "__timeGroupAlias":
                 return Evaluate("__timeGroup", args, context, ref fill) + " AS \"time\"";
-            case "__unixEpochGroupAlias":
-                return Evaluate("__unixEpochGroup", args, context, ref fill) + " AS \"time\"";
-            case "__unixEpochFilter":
-                return $"{args[0]} >= {UnixSeconds(context.From)} AND {args[0]} <= {UnixSeconds(context.To)}";
-            case "__unixEpochNanoFilter":
-                return $"{args[0]} >= {UnixNanos(context.From)} AND {args[0]} <= {UnixNanos(context.To)}";
-            case "__unixEpochNanoFrom":
-                return UnixNanos(context.From).ToString(CultureInfo.InvariantCulture);
-            case "__unixEpochNanoTo":
-                return UnixNanos(context.To).ToString(CultureInfo.InvariantCulture);
             default:
                 throw new DashboardQueryException($"unknown macro \"{name}\"");
         }
     }
-
-    private static FillMissing SetupFill(TimeSpan interval, string fillMode)
-    {
-        switch (fillMode)
-        {
-            case "NULL":
-                return new FillMissing(FillMode.Null, 0, interval);
-            case "previous":
-                return new FillMissing(FillMode.Previous, 0, interval);
-            default:
-                if (!double.TryParse(fillMode, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-                {
-                    throw new DashboardQueryException($"error parsing fill value {fillMode}");
-                }
-
-                return new FillMissing(FillMode.Value, value, interval);
-        }
-    }
-
-    private static long UnixSeconds(DateTime utc) =>
-        (long)Math.Floor((utc - DateTime.UnixEpoch).TotalSeconds);
-
-    private static long UnixNanos(DateTime utc) => (utc - DateTime.UnixEpoch).Ticks * 100;
 }

@@ -151,13 +151,12 @@ public static class Transformations
         var restore = new Dictionary<DataField, string>();
         foreach (var field in frame.Fields)
         {
-            var renameTo = field.Config.DisplayNameFromDS ?? field.Config.DisplayName;
+            var renameTo = field.Config.DisplayName;
             if (!string.IsNullOrEmpty(renameTo))
             {
                 restore[field] = field.Name;
                 field.Name = renameTo!;
                 field.Config.Remove("displayName");
-                field.Config.Remove("displayNameFromDS");
                 field.State.DisplayName = null;
             }
         }
@@ -213,7 +212,7 @@ public static class Transformations
                 return copy;
             }).ToList();
 
-            output.Add(new DataFrame(frameName, fields) { RefId = $"{frame.RefId}-{frameName}", Meta = frame.Meta.Clone() });
+            output.Add(new DataFrame(frameName, fields));
         }
 
         // cacheFieldDisplayNames, then restore the original names with the computed display name.

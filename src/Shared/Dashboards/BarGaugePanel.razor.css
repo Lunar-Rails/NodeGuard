@@ -30,9 +30,6 @@
     min-height: 10px;
     border-radius: 4px;
     overflow: hidden;
-}
-
-.rd-bar-track.unfilled {
     background: #f1eff7;
 }
 

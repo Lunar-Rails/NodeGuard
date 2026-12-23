@@ -62,19 +62,11 @@ public static class PanelRenderer
     {
         var items = FieldDisplayValues.Get(frames, panel.Options["reduceOptions"] as JsonObject, panel.Overrides, context, interpolate);
         if (items.Count == 0) return new NoDataView();
-        var textMode = Json.String(panel.Options["textMode"]) ?? "auto";
-        var showTitles = textMode switch
-        {
-            "value_and_name" or "name" => true,
-            "value" or "none" => false,
-            _ => items.Count > 1,
-        };
         var orientation = Json.String(panel.Options["orientation"]) ?? "auto";
         var vertical = orientation == "vertical" || (orientation == "auto" && panel.GridPos.H * 38 > panel.GridPos.W * 70);
         return new StatView(
             items.Select(i => new StatItemView(i.Title, i.Display.Formatted, i.Display.Color)).ToList(),
-            Json.String(panel.Options["colorMode"]) ?? "value",
-            showTitles,
+            items.Count > 1,
             vertical);
     }
 
@@ -111,19 +103,17 @@ public static class PanelRenderer
     {
         var items = FieldDisplayValues.Get(frames, panel.Options["reduceOptions"] as JsonObject, panel.Overrides, context, interpolate);
         if (items.Count == 0) return new NoDataView();
-        var displayMode = Json.String(panel.Options["displayMode"]) ?? "gradient";
         var views = new List<BarGaugeItemView>();
         foreach (var item in items)
         {
             var range = item.Field.State.Range ?? FieldReducers.MinMaxAndDelta(item.Field);
             var min = range.Min ?? 0;
             var max = range.Max ?? 100;
-            var percent = Percent(item.Display.Numeric, min, max);
-            var gradient = displayMode == "gradient" ? ThresholdGradient(item.Field, min, max) : item.Display.Color;
-            views.Add(new BarGaugeItemView(item.Title, item.Display.Formatted, item.Display.Color, percent, gradient));
+            views.Add(new BarGaugeItemView(item.Title, item.Display.Formatted, item.Display.Color, Percent(item.Display.Numeric, min, max),
+                ThresholdGradient(item.Field, min, max)));
         }
 
-        return new BarGaugeView(views, Json.Bool(panel.Options["showUnfilled"]) ?? true, displayMode);
+        return new BarGaugeView(views);
     }
 
     private static string ThresholdGradient(DataField field, double min, double max)
@@ -153,7 +143,7 @@ public static class PanelRenderer
         // Grafana 12.4 tables have no footer from the legacy options.footer: it is only migrated for panels saved with
         // an older Grafana (DashboardDefinitionProvider flags those), so a 12.4 panel shows none.
         var frame = frames.First(f => f.Fields.Count > 0);
-        var fields = frame.Fields.Where(f => f.Config.GetBool("custom.hidden") != true).ToList();
+        var fields = frame.Fields;
         var columns = fields
             .Select(field =>
             {
@@ -210,29 +200,16 @@ public static class PanelRenderer
         return new TableView(columns, frame.Length, sortColumn, sortDescending, Json.String(panel.Options["cellHeight"]) ?? "sm", Cell, SortKey);
     }
 
-    /// <summary>TableNG getAlignment: custom.align when set, otherwise numbers in plain or coloured text cells go right.</summary>
+    /// <summary>TableNG getAlignment: numbers in plain or coloured text cells go right.</summary>
     private static string TextAlign(DataField field, string cellType) =>
-        field.Config.GetString("custom.align") is { } align and not "auto"
-            ? align
-            : field.Type == DataFieldType.Number && cellType is "auto" or "color-text" or "color-background" ? "right" : "left";
+        field.Type == DataFieldType.Number && cellType is "auto" or "color-text" or "color-background" ? "right" : "left";
 
     /// <summary>Readable text color on a colored cell (Grafana's getTextColorForAlphaBackground).</summary>
-    public static string ContrastText(string color)
+    private static string ContrastText(string color)
     {
-        var (r, g, b) = Rgb(color);
+        var (r, g, b) = GrafanaColors.ParseRgb(color);
         var luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
         return luminance > 0.55 ? "rgb(36, 41, 46)" : "#ffffff";
-    }
-
-    private static (double R, double G, double B) Rgb(string color)
-    {
-        if (color.StartsWith('#') && color.Length >= 7)
-        {
-            return (Convert.ToInt32(color.Substring(1, 2), 16), Convert.ToInt32(color.Substring(3, 2), 16), Convert.ToInt32(color.Substring(5, 2), 16));
-        }
-
-        var numbers = System.Text.RegularExpressions.Regex.Matches(color, @"[\d.]+").Select(m => double.Parse(m.Value, CultureInfo.InvariantCulture)).ToArray();
-        return numbers.Length >= 3 ? (numbers[0], numbers[1], numbers[2]) : (128, 128, 128);
     }
 
     // ---------------------------------------------------------------- time series
@@ -425,23 +402,12 @@ public static class PanelRenderer
         var stacking = c.GetString("custom.stacking.mode") ?? "none";
 
         var times = timeField.Values.Select(v => v is DateTime t ? Ms(t) : (double?)null).ToList();
-        double shift = 0;
-        if (drawStyle == "bars")
-        {
-            var alignment = c.GetDouble("custom.barAlignment") ?? 0;
-            if (alignment != 0)
-            {
-                var deltas = times.Zip(times.Skip(1), (a, b) => a is { } x && b is { } y ? y - x : (double?)null).Where(d => d > 0).ToList();
-                if (deltas.Count > 0) shift = alignment * deltas.Min()!.Value / 2;
-            }
-        }
-
         var data = new JsonArray();
         for (var i = 0; i < field.Values.Count; i++)
         {
             if (times[i] is not { } t) continue;
             var value = field.Values[i] is double d && !double.IsNaN(d) && !double.IsInfinity(d) ? d : (double?)null;
-            data.Add(new JsonArray(t + shift, value));
+            data.Add(new JsonArray(t, value));
         }
 
         var series = new JsonObject
@@ -473,10 +439,10 @@ public static class PanelRenderer
         series["symbolSize"] = pointSize;
         series["lineStyle"] = new JsonObject
         {
-            ["width"] = drawStyle == "points" ? 0 : lineWidth,
+            ["width"] = lineWidth,
             ["type"] = lineFill == "solid" || dash is null ? "solid" : dash.DeepClone(),
         };
-        if (drawStyle == "points" || showPoints == "always")
+        if (showPoints == "always")
         {
             series["showSymbol"] = true;
         }
@@ -495,19 +461,7 @@ public static class PanelRenderer
             series["areaStyle"] = new JsonObject { ["opacity"] = fillOpacity };
         }
 
-        switch (interpolation)
-        {
-            case "smooth":
-                series["smooth"] = true;
-                break;
-            case "stepBefore":
-                series["step"] = "start";
-                break;
-            case "stepAfter":
-                series["step"] = "end";
-                break;
-        }
-
+        if (interpolation == "smooth") series["smooth"] = true;
         series["connectNulls"] = Json.Bool(spanNulls) == true || Json.Double(spanNulls) is > 0;
         return series;
     }
@@ -521,9 +475,7 @@ public static class PanelRenderer
 
     private static IReadOnlyList<string> LegendValues(DataField field, List<string> calcs, DisplayContext context)
     {
-        if (calcs.Count == 0) return Array.Empty<string>();
-        var reduced = FieldReducers.Reduce(field, calcs);
-        return calcs.Select(calc => reduced[calc] is null ? "-" : DisplayProcessor.Display(field, reduced[calc], context).Formatted).ToList();
+        return calcs.Select(calc => FieldReducers.Reduce(field, calc) is { } value ? DisplayProcessor.Display(field, value, context).Formatted : "-").ToList();
     }
 
     private static LegendView? Legend(JsonObject? legend, List<string> calcs, List<LegendItemView> items)
@@ -645,18 +597,11 @@ public static class PanelRenderer
     {
         var items = FieldDisplayValues.Get(frames, panel.Options["reduceOptions"] as JsonObject, panel.Overrides, context, interpolate)
             .Where(i => i.Field.Config.GetBool("custom.hideFrom.viz") != true && !double.IsNaN(i.Display.Numeric))
+            .OrderByDescending(i => i.Display.Numeric)
             .ToList();
         if (items.Count == 0) return new NoDataView();
-        var sort = Json.String(panel.Options["sort"]) ?? "desc";
-        items = sort switch
-        {
-            "desc" => items.OrderByDescending(i => i.Display.Numeric).ToList(),
-            "asc" => items.OrderBy(i => i.Display.Numeric).ToList(),
-            _ => items,
-        };
 
         var total = items.Sum(i => i.Display.Numeric);
-        var donut = Json.String(panel.Options["pieType"]) == "donut";
         var labels = Json.Strings(panel.Options["displayLabels"]).ToList();
         var data = new JsonArray();
         foreach (var item in items)
@@ -681,7 +626,7 @@ public static class PanelRenderer
                 new JsonObject
                 {
                     ["type"] = "pie",
-                    ["radius"] = donut ? new JsonArray("45%", "80%") : new JsonArray("0%", "80%"),
+                    ["radius"] = new JsonArray("0%", "80%"),
                     ["center"] = new JsonArray("50%", "52%"),
                     ["data"] = data,
                     ["label"] = new JsonObject { ["show"] = labels.Count > 0, ["__ng"] = new JsonObject { ["pieLabels"] = new JsonArray(labels.Select(l => (JsonNode?)l).ToArray()) } },
@@ -728,12 +673,9 @@ public static class PanelRenderer
     private static PanelView XyChart(GrafanaPanel panel, List<DataFrame> frames, DisplayContext context)
     {
         var config = (panel.Options["series"] as JsonArray)?.FirstOrDefault() as JsonObject ?? new JsonObject();
-        var manual = Json.String(panel.Options["mapping"]) == "manual";
-        var xMatcher = FieldMatchers.Create(config["x"]?["matcher"]) ?? FieldMatchers.Create("byType", JsonValue.Create("number"))!;
-        var yMatcher = FieldMatchers.Create(config["y"]?["matcher"]) ?? FieldMatchers.Create("byType", JsonValue.Create("number"))!;
+        var xMatcher = FieldMatchers.Create(config["x"]?["matcher"]) ?? FieldMatchers.Create("numeric", null)!;
+        var yMatcher = FieldMatchers.Create(config["y"]?["matcher"]) ?? FieldMatchers.Create("numeric", null)!;
         var sizeMatcher = config["size"]?["matcher"] is { } sm ? FieldMatchers.Create(sm) : null;
-        var colorMatcher = config["color"]?["matcher"] is { } cm ? FieldMatchers.Create(cm) : null;
-        var fixedName = Json.String(config["name"]?["fixed"]);
 
         var all = new List<XySeries>();
         foreach (var frame in frames)
@@ -742,16 +684,13 @@ public static class PanelRenderer
             var x = numericOrTime.FirstOrDefault(f => xMatcher(f, frame, frames));
             if (x is null) continue;
             var numeric = numericOrTime.Where(f => f.Type == DataFieldType.Number).ToList();
-            var color = colorMatcher is null ? null : numeric.FirstOrDefault(f => colorMatcher(f, frame, frames));
             var size = sizeMatcher is null ? null : numeric.FirstOrDefault(f => sizeMatcher(f, frame, frames));
             var frameSeries = new List<XySeries>();
             foreach (var field in numeric)
             {
-                if (ReferenceEquals(field, x)) continue;
-                if (!manual && (ReferenceEquals(field, color) || ReferenceEquals(field, size))) continue;
-                if (manual && frameSeries.Count > 0) continue;
+                if (ReferenceEquals(field, x) || ReferenceEquals(field, size)) continue;
                 if (!yMatcher(field, frame, frames) || field.Config.GetBool("custom.hideFrom.viz") == true) continue;
-                frameSeries.Add(new XySeries(fixedName ?? FieldDisplayNames.Get(field, frame, frames), x, field, size, frame, new List<DataField>()));
+                frameSeries.Add(new XySeries(FieldDisplayNames.Get(field, frame, frames), x, field, size, frame, new List<DataField>()));
             }
 
             foreach (var s in frameSeries)
@@ -782,7 +721,6 @@ public static class PanelRenderer
             var color = colorMode == "fixed"
                 ? GrafanaColors.Resolve(s.Y.Config.FixedColor)
                 : GrafanaColors.PaletteColor(paletteIndex++);
-            var show = s.Y.Config.GetString("custom.show") ?? "points";
             var fixedSize = s.Y.Config.GetDouble("custom.pointSize.fixed") ?? 5;
             var sizeMin = s.Size?.Config.GetDouble("custom.pointSize.min") ?? 5;
             var sizeMax = s.Size?.Config.GetDouble("custom.pointSize.max") ?? 100;
@@ -814,8 +752,7 @@ public static class PanelRenderer
             series.Add(new JsonObject
             {
                 ["name"] = names[i],
-                ["type"] = show == "points" ? "scatter" : "line",
-                ["showSymbol"] = show != "lines",
+                ["type"] = "scatter",
                 ["data"] = data,
                 ["color"] = color,
                 ["itemStyle"] = new JsonObject { ["color"] = color, ["opacity"] = fillOpacity, ["borderColor"] = color, ["borderWidth"] = s.Y.Config.GetDouble("custom.pointStrokeWidth") ?? 1 },

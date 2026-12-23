@@ -65,7 +65,6 @@ public class SqlFramingTests
         wide.Fields[1].Values.Should().Equal(2.0, 4.0);
         wide.Fields[2].Values.Should().Equal(3.0, null);
         wide.Fields[3].Values.Should().Equal(1.0, null);
-        wide.Meta.Type.Should().Be(SqlFraming.TimeSeriesWide);
     }
 
     [Fact]
@@ -78,7 +77,7 @@ public class SqlFramingTests
             Field("value", DataFieldType.Number, "1700", 5.0, 7.0),
         });
 
-        var filled = SqlFraming.Process(frame, "time_series", new FillMissing(FillMode.Value, 0, TimeSpan.FromHours(1)), start.AddMinutes(10), start.AddHours(4));
+        var filled = SqlFraming.Process(frame, "time_series", new FillMissing(0, TimeSpan.FromHours(1)), start.AddMinutes(10), start.AddHours(4));
 
         filled.Fields[0].Values.Should().Equal(start, start.AddHours(1), start.AddHours(2), start.AddHours(3), start.AddHours(4));
         filled.Fields[1].Values.Should().Equal(5.0, 0.0, 0.0, 7.0, 0.0);
@@ -366,6 +365,20 @@ public class RoutingDashboardDefinitionTests
     {
         // When this fails, routing.json started using a Grafana feature the in-app dashboard does not render yet.
         DashboardDefinitionProvider.FindUnsupportedFeatures(Dashboard).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("piechart", """{"pieType":"donut"}""", "{}", "piechart.pieType 'donut'")]
+    [InlineData("timeseries", "{}", """{"custom":{"drawStyle":"points"}}""", "custom.drawStyle 'points'")]
+    [InlineData("table", "{}", """{"mappings":[{"type":"range","options":{}}]}""", "value mapping type 'range'")]
+    [InlineData("stat", """{"reduceOptions":{"calcs":["max"]}}""", "{}", "reducer 'max'")]
+    public void FeatureNotRenderedInApp_IsReported(string type, string options, string defaults, string expected)
+    {
+        var json = $$$"""{"panels":[{"id":1,"type":"{{{type}}}","title":"t","options":{{{options}}},"fieldConfig":{"defaults":{{{defaults}}} }}]}""";
+
+        var problems = DashboardDefinitionProvider.FindUnsupportedFeatures(GrafanaDashboard.Parse(JsonNode.Parse(json)!));
+
+        problems.Should().ContainSingle().Which.Should().EndWith(expected);
     }
 
     [Fact]

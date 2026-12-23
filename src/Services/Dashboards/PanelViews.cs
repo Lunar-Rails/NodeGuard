@@ -17,8 +17,6 @@
  *
  */
 
-using System.Text.Json.Nodes;
-
 namespace NodeGuard.Services.Dashboards;
 
 /// <summary>What a panel renders, independent of any UI framework.</summary>
@@ -28,7 +26,7 @@ public sealed record NoDataView(string Message = "No data") : PanelView;
 
 public sealed record StatItemView(string Title, string Value, string Color);
 
-public sealed record StatView(IReadOnlyList<StatItemView> Items, string ColorMode, bool ShowTitles, bool Vertical) : PanelView;
+public sealed record StatView(IReadOnlyList<StatItemView> Items, bool ShowTitles, bool Vertical) : PanelView;
 
 public sealed record GaugeItemView(string Title, string Value, string Color, double Percent);
 
@@ -38,7 +36,7 @@ public sealed record GaugeView(IReadOnlyList<GaugeItemView> Items, IReadOnlyList
 
 public sealed record BarGaugeItemView(string Title, string Value, string Color, double Percent, string GradientCss);
 
-public sealed record BarGaugeView(IReadOnlyList<BarGaugeItemView> Items, bool ShowUnfilled, string DisplayMode) : PanelView;
+public sealed record BarGaugeView(IReadOnlyList<BarGaugeItemView> Items) : PanelView;
 
 /// <summary>A legend entry. <see cref="Hidden"/> entries start switched off (Grafana's "hide from visualization").</summary>
 public sealed record LegendItemView(string Name, string Color, IReadOnlyList<string> Values, bool Hidden = false);

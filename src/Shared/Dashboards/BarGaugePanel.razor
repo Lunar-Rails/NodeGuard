@@ -6,7 +6,7 @@
     {
         <div class="rd-bar-row">
             <div class="rd-bar-name" title="@item.Title">@item.Title</div>
-            <div class="rd-bar-track @(View.ShowUnfilled ? "unfilled" : null)">
+            <div class="rd-bar-track">
                 @if (item.Percent > 0)
                 {
                     <div class="rd-bar-fill" style="@FillStyle(item)"></div>
@@ -20,14 +20,9 @@
 @code {
     [Parameter, EditorRequired] public BarGaugeView View { get; set; } = default!;
 
-    private string FillStyle(BarGaugeItemView item)
+    private static string FillStyle(BarGaugeItemView item)
     {
         var width = (item.Percent * 100).ToString("0.###", CultureInfo.InvariantCulture);
-        if (View.DisplayMode != "gradient")
-        {
-            return $"width:{width}%;background:{item.Color}";
-        }
-
         // The gradient spans the whole track; the fill only reveals the part up to the value.
         var size = (100 / Math.Max(item.Percent, 0.0001) * 100).ToString("0.###", CultureInfo.InvariantCulture);
         return $"width:{width}%;background:{item.GradientCss};background-size:{size}% 100%";

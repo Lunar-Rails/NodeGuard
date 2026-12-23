@@ -39,7 +39,7 @@ public static class ValueFormatter
 
     public static readonly IReadOnlySet<string> SupportedUnits = new HashSet<string>
     {
-        "none", "short", "percent", "percentunit", "locale", "currencyBTC", "string", "sats",
+        "none", "short", "percent", "percentunit", "locale", "currencyBTC",
     };
 
     public static FormattedValue Format(string? unit, double value, int? decimals, CultureInfo? locale = null)
@@ -61,16 +61,6 @@ public static class ValueFormatter
             case "string":
                 return new FormattedValue(JsNumber(value));
             default:
-                if (unit.StartsWith("suffix:", StringComparison.Ordinal))
-                {
-                    return new FormattedValue(ToFixed(value, decimals), Suffix: " " + unit[7..]);
-                }
-
-                if (unit.StartsWith("prefix:", StringComparison.Ordinal))
-                {
-                    return new FormattedValue(ToFixed(value, decimals), Prefix: unit[7..]);
-                }
-
                 // Unknown units are rendered as a custom suffix, like Grafana's toFixedUnit(id).
                 return new FormattedValue(ToFixed(value, decimals), Suffix: " " + unit);
         }
@@ -161,7 +151,7 @@ public static class ValueFormatter
         if (value == 0) return "0";
         var negative = value < 0;
         var roundTrip = Math.Abs(value).ToString("R", CultureInfo.InvariantCulture);
-        var (digits, n) = ShortestDigits(roundTrip);
+        var (digits, n) = GrafanaTime.Digits(roundTrip);
         var k = digits.Length;
         var sb = new StringBuilder();
         if (negative) sb.Append('-');
@@ -186,28 +176,6 @@ public static class ValueFormatter
         }
 
         return sb.ToString();
-    }
-
-    private static (string Digits, int DecimalPoint) ShortestDigits(string roundTrip)
-    {
-        var mantissa = roundTrip;
-        var exponent = 0;
-        var e = roundTrip.IndexOfAny(new[] { 'E', 'e' });
-        if (e >= 0)
-        {
-            mantissa = roundTrip[..e];
-            exponent = int.Parse(roundTrip[(e + 1)..], CultureInfo.InvariantCulture);
-        }
-
-        var dot = mantissa.IndexOf('.');
-        var intPart = dot >= 0 ? mantissa[..dot] : mantissa;
-        var fracPart = dot >= 0 ? mantissa[(dot + 1)..] : string.Empty;
-        var all = intPart + fracPart;
-        var point = intPart.Length + exponent;
-        var trimmed = all.TrimStart('0');
-        point -= all.Length - trimmed.Length;
-        var digits = trimmed.TrimEnd('0');
-        return (digits.Length == 0 ? "0" : digits, point);
     }
 }
 
@@ -250,32 +218,10 @@ public static class GrafanaColors
         ["purple"] = "#A352CC",
         ["semi-dark-purple"] = "#8F3BB8",
         ["dark-purple"] = "#7C2EA3",
+        ["magenta"] = "#ff00ff",
         ["transparent"] = "rgba(255, 255, 255, 0)",
         ["panel-bg"] = PanelBackground,
         ["text"] = TextColor,
-    };
-
-    private static readonly Dictionary<string, string> NativeColors = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["magenta"] = "#ff00ff",
-        ["fuchsia"] = "#ff00ff",
-        ["white"] = "#ffffff",
-        ["black"] = "#000000",
-        ["gray"] = "#808080",
-        ["grey"] = "#808080",
-        ["silver"] = "#c0c0c0",
-        ["maroon"] = "#800000",
-        ["olive"] = "#808000",
-        ["lime"] = "#00ff00",
-        ["aqua"] = "#00ffff",
-        ["cyan"] = "#00ffff",
-        ["teal"] = "#008080",
-        ["navy"] = "#000080",
-        ["pink"] = "#ffc0cb",
-        ["brown"] = "#a52a2a",
-        ["gold"] = "#ffd700",
-        ["indigo"] = "#4b0082",
-        ["violet"] = "#ee82ee",
     };
 
     /// <summary>Grafana's classic palette (light theme names resolved).</summary>
@@ -293,15 +239,8 @@ public static class GrafanaColors
     private static readonly Dictionary<string, string[]> ContinuousSchemes = new()
     {
         ["continuous-GrYlRd"] = new[] { "green", "yellow", "red" },
-        ["continuous-RdYlGr"] = new[] { "red", "yellow", "green" },
-        ["continuous-BlYlRd"] = new[] { "dark-blue", "super-light-yellow", "dark-red" },
-        ["continuous-YlRd"] = new[] { "super-light-yellow", "dark-red" },
-        ["continuous-BlPu"] = new[] { "blue", "purple" },
-        ["continuous-YlBl"] = new[] { "super-light-yellow", "dark-blue" },
         ["continuous-blues"] = new[] { "panel-bg", "dark-blue" },
         ["continuous-reds"] = new[] { "panel-bg", "dark-red" },
-        ["continuous-greens"] = new[] { "panel-bg", "dark-green" },
-        ["continuous-purples"] = new[] { "panel-bg", "dark-purple" },
     };
 
     public static bool IsContinuous(string? mode) => mode is not null && ContinuousSchemes.ContainsKey(mode);
@@ -310,10 +249,7 @@ public static class GrafanaColors
     public static string Resolve(string? name)
     {
         if (string.IsNullOrEmpty(name)) return Fallback;
-        if (ByName.TryGetValue(name, out var color)) return color;
-        if (name[0] == '#') return name;
-        if (name.Contains("rgb", StringComparison.Ordinal)) return name;
-        return NativeColors.TryGetValue(name, out var native) ? native : name;
+        return ByName.TryGetValue(name, out var color) ? color : name;
     }
 
     public static string PaletteColor(int seriesIndex) => ClassicPalette[((seriesIndex % ClassicPalette.Count) + ClassicPalette.Count) % ClassicPalette.Count];
@@ -360,7 +296,7 @@ public static class GrafanaColors
         return ((1 - 3 * t1 + 3 * t2 - t3) * v0 + (4 - 6 * t2 + 3 * t3) * v1 + (1 + 3 * t1 + 3 * t2 - 3 * t3) * v2 + t3 * v3) / 6;
     }
 
-    private static (double R, double G, double B) ParseRgb(string color)
+    internal static (double R, double G, double B) ParseRgb(string color)
     {
         if (color.StartsWith('#') && color.Length >= 7)
         {
@@ -372,7 +308,7 @@ public static class GrafanaColors
     }
 }
 
-public sealed record DisplayValue(string Text, double Numeric, string? Prefix, string? Suffix, string Color, double? Percent)
+public sealed record DisplayValue(string Text, double Numeric, string? Prefix, string? Suffix, string Color)
 {
     public string Formatted => (Prefix ?? string.Empty) + Text + (Suffix ?? string.Empty);
 }
@@ -400,7 +336,6 @@ public static class DisplayProcessor
         string? prefix = null;
         string? suffix = null;
         string? color = null;
-        double? percent = null;
 
         if (config.Mappings is { Count: > 0 } mappings)
         {
@@ -429,12 +364,7 @@ public static class DisplayProcessor
                 }
             }
 
-            if (color is null)
-            {
-                var scale = Scale(field, numeric);
-                color = scale.Color;
-                percent = scale.Percent;
-            }
+            color ??= Scale(field, numeric);
         }
 
         if (text is null)
@@ -453,18 +383,11 @@ public static class DisplayProcessor
             }
         }
 
-        if (color is null)
-        {
-            var scale = Scale(field, double.NegativeInfinity);
-            color = scale.Color;
-            percent = scale.Percent;
-        }
-
-        return new DisplayValue(text, numeric, prefix, suffix, color, percent);
+        return new DisplayValue(text, numeric, prefix, suffix, color ?? Scale(field, double.NegativeInfinity));
     }
 
-    /// <summary>getScaleCalculator: percent within the field range and the color for the field's color mode.</summary>
-    public static (string Color, double Percent, ThresholdStep? Threshold) Scale(DataField field, double value)
+    /// <summary>getScaleCalculator: the color of a value for the field's color mode.</summary>
+    public static string Scale(DataField field, double value)
     {
         var range = field.State.Range ?? FieldReducers.MinMaxAndDelta(field);
         double percent = 0;
@@ -474,8 +397,7 @@ public static class DisplayProcessor
             if (double.IsNaN(percent)) percent = 0;
         }
 
-        var thresholds = field.Config.Thresholds;
-        var threshold = thresholds?.ActiveFor(value, percent);
+        var threshold = field.Config.Thresholds?.ActiveFor(value);
         var mode = field.Config.ColorMode ?? "thresholds";
         string color;
         if (mode == "fixed")
@@ -495,7 +417,7 @@ public static class DisplayProcessor
             color = GrafanaColors.Resolve(threshold?.Color ?? GrafanaColors.Fallback);
         }
 
-        return (color, percent, threshold);
+        return color;
     }
 
     /// <summary>The color a series gets in charts (Grafana's getFieldSeriesColor for non by-value modes).</summary>
@@ -512,80 +434,21 @@ public static class DisplayProcessor
     }
 }
 
-/// <summary>Grafana value mappings (value, range, regex, special) — enough to color statuses.</summary>
+/// <summary>Grafana value mappings of type "value": the text and color shown for an exact value.</summary>
 public static class ValueMappings
 {
     public static (string? Text, string? Color)? Resolve(JsonArray mappings, object? value)
     {
-        foreach (var mapping in mappings.OfType<JsonObject>())
+        var key = value switch
         {
-            var type = Json.String(mapping["type"]);
-            var options = mapping["options"] as JsonObject;
-            if (options is null) continue;
-            switch (type)
-            {
-                case "value":
-                    {
-                        var key = value switch
-                        {
-                            null => null,
-                            double d => ValueFormatter.JsNumber(d),
-                            bool b => b ? "true" : "false",
-                            _ => value.ToString(),
-                        };
-                        if (key is not null && options[key] is JsonObject result)
-                        {
-                            return (Json.String(result["text"]), Json.String(result["color"]));
-                        }
-
-                        break;
-                    }
-                case "range":
-                    {
-                        if (value is double d &&
-                            (Json.Double(options["from"]) is not { } from || d >= from) &&
-                            (Json.Double(options["to"]) is not { } to || d <= to) &&
-                            options["result"] is JsonObject result)
-                        {
-                            return (Json.String(result["text"]), Json.String(result["color"]));
-                        }
-
-                        break;
-                    }
-                case "regex":
-                    {
-                        var pattern = FieldMatchers.ToJsRegex(Json.String(options["pattern"]));
-                        if (value is string s && pattern is not null && pattern.IsMatch(s) && options["result"] is JsonObject result)
-                        {
-                            return (Json.String(result["text"]), Json.String(result["color"]));
-                        }
-
-                        break;
-                    }
-                case "special":
-                    {
-                        var match = Json.String(options["match"]);
-                        var hit = match switch
-                        {
-                            "null" => value is null,
-                            "nan" => value is double d && double.IsNaN(d),
-                            "null+nan" => value is null || value is double d2 && double.IsNaN(d2),
-                            "true" => value is true,
-                            "false" => value is false,
-                            "empty" => value is string { Length: 0 },
-                            _ => false,
-                        };
-                        if (hit && options["result"] is JsonObject result)
-                        {
-                            return (Json.String(result["text"]), Json.String(result["color"]));
-                        }
-
-                        break;
-                    }
-            }
-        }
-
-        return null;
+            null => null,
+            double d => ValueFormatter.JsNumber(d),
+            bool b => b ? "true" : "false",
+            _ => value.ToString(),
+        };
+        if (key is null) return null;
+        var result = mappings.OfType<JsonObject>().Select(m => m["options"]?[key]).FirstOrDefault(r => r is not null);
+        return result is null ? null : (Json.String(result["text"]), Json.String(result["color"]));
     }
 }
 

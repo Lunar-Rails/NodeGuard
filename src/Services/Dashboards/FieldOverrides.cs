@@ -45,7 +45,6 @@ public static class FieldDisplayNames
     public static string Calculate(DataField field, DataFrame? frame, IReadOnlyList<DataFrame>? allFrames)
     {
         if (field.Config.DisplayName is { Length: > 0 } configured) return configured;
-        if (frame is not null && field.Config.DisplayNameFromDS is { Length: > 0 } fromDs) return fromDs;
         if (field.Type == DataFieldType.Time && field.Labels is null)
         {
             return string.IsNullOrEmpty(field.Name) ? TimeFieldName : field.Name;
@@ -183,35 +182,14 @@ public static class FieldDisplayNames
 
         return single;
     }
-
-    /// <summary>Grafana's getFrameDisplayName.</summary>
-    public static string FrameDisplayName(DataFrame frame, int? index = null)
-    {
-        if (!string.IsNullOrEmpty(frame.Name)) return frame.Name!;
-        var valueNames = new List<string>();
-        foreach (var field in frame.Fields)
-        {
-            if (field.Type == DataFieldType.Time) continue;
-            if (valueNames.Count > 1) break;
-            valueNames.Add(Get(field, frame));
-        }
-
-        if (valueNames.Count == 1) return valueNames[0];
-        if (index is null && frame.Fields.Count > 0)
-        {
-            return string.Join(", ", frame.Fields.Where(f => f.Type != DataFieldType.Time).Select(f => Get(f, frame)));
-        }
-
-        return frame.RefId is { Length: > 0 } refId ? $"Series ({refId})" : $"Series ({index})";
-    }
 }
 
-/// <summary>Grafana field matchers used by the dashboard (byName, byNames, byRegexp, byType, numeric).</summary>
+/// <summary>Grafana field matchers used by the dashboard (byName, byNames, byRegexp, numeric).</summary>
 public static class FieldMatchers
 {
     public delegate bool FieldMatcher(DataField field, DataFrame frame, IReadOnlyList<DataFrame> allFrames);
 
-    public static readonly IReadOnlySet<string> SupportedIds = new HashSet<string> { "byName", "byNames", "byRegexp", "byType", "numeric" };
+    public static readonly IReadOnlySet<string> SupportedIds = new HashSet<string> { "byName", "byNames", "byRegexp", "numeric" };
 
     public static FieldMatcher? Create(JsonNode? matcher)
     {
@@ -243,18 +221,6 @@ public static class FieldMatchers
                 {
                     var regex = ToJsRegex(Json.String(options));
                     return (field, frame, all) => regex is not null && regex.IsMatch(FieldDisplayNames.Get(field, frame, all));
-                }
-            case "byType":
-                {
-                    var type = Json.String(options);
-                    return (field, _, _) => type switch
-                    {
-                        "number" => field.Type == DataFieldType.Number,
-                        "string" => field.Type == DataFieldType.String,
-                        "time" => field.Type == DataFieldType.Time,
-                        "boolean" => field.Type == DataFieldType.Boolean,
-                        _ => false,
-                    };
                 }
             case "numeric":
                 return (field, _, _) => field.Type == DataFieldType.Number;
@@ -316,17 +282,7 @@ public static class FieldOverrides
 
         var seriesIndex = 0;
         NumericRange? globalRange = null;
-        var result = new List<DataFrame>();
-        foreach (var original in frames)
-        {
-            var frame = new DataFrame(original.Name, original.Fields.Select(f => f.Clone()).ToList())
-            {
-                RefId = original.RefId,
-                Meta = original.Meta.Clone(),
-            };
-            result.Add(frame);
-        }
-
+        var result = frames.Select(f => new DataFrame(f.Name, f.Fields.Select(x => x.Clone()).ToList())).ToList();
         foreach (var frame in result)
         {
             foreach (var field in frame.Fields)
@@ -476,12 +432,6 @@ public static class FieldOverrides
         if (field.Type != DataFieldType.Number)
         {
             return (null, globalRange);
-        }
-
-        if (config.FieldMinMax)
-        {
-            var local = FieldReducers.MinMax(field);
-            return (new NumericRange(config.Min ?? local.Min, config.Max ?? local.Max), globalRange);
         }
 
         var global = globalRange ?? FindNumericFieldMinMax(data);

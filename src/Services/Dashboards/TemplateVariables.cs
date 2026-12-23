@@ -17,7 +17,6 @@
  *
  */
 
-using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -126,7 +125,7 @@ public sealed class TemplateVariableDefinition
 /// </summary>
 public sealed class TemplateVariableValues
 {
-    private static readonly Regex VariablePattern = new(@"\$(\w+)|\[\[(\w+?)(?::(\w+))?\]\]|\$\{(\w+)(?::([^\}]+))?\}", RegexOptions.Compiled);
+    private static readonly Regex VariablePattern = new(@"\$(?:(?<name>\w+)|\{(?<name>\w+)\})", RegexOptions.Compiled);
     private static readonly Regex NumericTextbox = new(@"^-?\d+(\.\d+)?$", RegexOptions.Compiled);
 
     private readonly Dictionary<string, TemplateVariableDefinition> _definitions;
@@ -158,8 +157,6 @@ public sealed class TemplateVariableValues
     public IReadOnlyList<VariableOption> OptionsFor(string name) => _options.TryGetValue(name, out var o) ? o : Array.Empty<VariableOption>();
 
     public IReadOnlyList<string> SelectedFor(string name) => _selected.TryGetValue(name, out var s) ? s : Array.Empty<string>();
-
-    public bool IsAllSelected(string name) => SelectedFor(name).Contains(TemplateVariableDefinition.AllValue);
 
     /// <summary>Options of a query variable, resolved at runtime. Grafana keeps the first occurrence of each text.</summary>
     public void SetQueryOptions(string name, IEnumerable<VariableOption> options)
@@ -235,7 +232,7 @@ public sealed class TemplateVariableValues
     {
         return VariablePattern.Replace(sql, match =>
         {
-            var name = VariableName(match);
+            var name = match.Groups["name"].Value;
             if (!_definitions.TryGetValue(name, out var def)) return match.Value;
             var values = ResolvedValues(name);
             // Grafana's Postgres interpolateVariable: multi-value or include-all variables are always
@@ -255,27 +252,11 @@ public sealed class TemplateVariableValues
     {
         return VariablePattern.Replace(text, match =>
         {
-            var name = VariableName(match);
+            var name = match.Groups["name"].Value;
             if (!_definitions.ContainsKey(name)) return match.Value;
             var values = ResolvedValues(name);
             return values.Count == 1 ? values[0] : "{" + string.Join(",", values) + "}";
         });
-    }
-
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> Snapshot() =>
-        _selected.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.ToList());
-
-    public string CacheKey() => string.Join("&", _selected.OrderBy(kv => kv.Key, StringComparer.Ordinal)
-        .Select(kv => kv.Key + "=" + string.Join(",", kv.Value)));
-
-    private static string VariableName(Match match)
-    {
-        for (var i = 1; i < match.Groups.Count; i++)
-        {
-            if (match.Groups[i].Success && (i == 1 || i == 2 || i == 4)) return match.Groups[i].Value;
-        }
-
-        return string.Empty;
     }
 
     private static string QuoteLiteral(string value) => "'" + value.Replace("'", "''") + "'";
@@ -285,6 +266,4 @@ public sealed class TemplateVariableValues
 
     private static IReadOnlyList<string> FirstOption(IReadOnlyList<VariableOption> options) =>
         options.Count > 0 ? new[] { options[0].Value } : Array.Empty<string>();
-
-    public static string FormatNumber(double value) => value.ToString(CultureInfo.InvariantCulture);
 }

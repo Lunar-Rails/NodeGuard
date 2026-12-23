@@ -34,8 +34,6 @@ public sealed class RawSqlResult
     public List<RawSqlColumn> Columns { get; } = new();
 
     public List<string?[]> Rows { get; } = new();
-
-    public List<string> Notices { get; } = new();
 }
 
 public sealed record SqlExecution(RawSqlResult Result, TimeSpan Duration);
@@ -125,12 +123,7 @@ public sealed class DashboardQueryExecutor : IDashboardQueryExecutor, IAsyncDisp
 
                     while (await reader.ReadAsync(cancellationToken))
                     {
-                        if (result.Rows.Count == RowLimit)
-                        {
-                            result.Notices.Add($"Results have been limited to {RowLimit} because the SQL row limit was reached");
-                            break;
-                        }
-
+                        if (result.Rows.Count == RowLimit) break;
                         var row = new string?[reader.FieldCount];
                         for (var i = 0; i < row.Length; i++)
                         {
@@ -168,7 +161,7 @@ public sealed class DashboardQueryExecutor : IDashboardQueryExecutor, IAsyncDisp
 /// </summary>
 public static class SqlResultConverter
 {
-    private const uint Bool = 16, Bytea = 17, Char = 18, Int8 = 20, Int2 = 21, Int4 = 23, Text = 25, Json = 114,
+    private const uint Bool = 16, Char = 18, Int8 = 20, Int2 = 21, Int4 = 23, Text = 25, Json = 114,
         Float4 = 700, Float8 = 701, Unknown = 705, Bpchar = 1042, Varchar = 1043, Date = 1082, Timestamp = 1114,
         TimestampTz = 1184, Numeric = 1700, Jsonb = 3802;
 
@@ -206,9 +199,7 @@ public static class SqlResultConverter
             fields.Add(field);
         }
 
-        var frame = new DataFrame(string.Empty, fields);
-        frame.Meta.Notices.AddRange(result.Notices);
-        return frame;
+        return new DataFrame(string.Empty, fields);
     }
 
     public static object? Convert(string? text, uint oid)
@@ -230,8 +221,6 @@ public static class SqlResultConverter
             case TimestampTz:
             case Date:
                 return ParseTimestamp(text);
-            case Bytea:
-                return text;
             default:
                 return text;
         }

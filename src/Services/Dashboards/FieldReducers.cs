@@ -21,168 +21,37 @@ using System.Text.Json.Nodes;
 
 namespace NodeGuard.Services.Dashboards;
 
-/// <summary>Port of Grafana's field reducers (transformations/fieldReducer.ts) for the calcs in use.</summary>
+/// <summary>The field reducers (Grafana's fieldReducer.ts) the dashboard uses. Nulls and NaN are ignored.</summary>
 public static class FieldReducers
 {
-    public static readonly IReadOnlySet<string> Supported = new HashSet<string>
-    {
-        "lastNotNull", "last", "firstNotNull", "first", "sum", "mean", "max", "min", "count", "range", "diff", "delta", "logmin", "allIsNull", "allIsZero", "nonNullCount",
-    };
-
+    /// <summary>Reducers by id, with the name a legend column shows.</summary>
     public static readonly IReadOnlyDictionary<string, string> DisplayNames = new Dictionary<string, string>
     {
         ["lastNotNull"] = "Last *",
-        ["last"] = "Last",
-        ["firstNotNull"] = "First *",
-        ["first"] = "First",
         ["sum"] = "Total",
         ["mean"] = "Mean",
-        ["max"] = "Max",
-        ["min"] = "Min",
-        ["count"] = "Count",
-        ["range"] = "Range",
-        ["diff"] = "Difference",
-        ["delta"] = "Delta",
-        ["nonNullCount"] = "Count",
     };
 
-    /// <summary>doStandardCalcs (nulls ignored, Grafana's default nullValueMode).</summary>
-    public static Dictionary<string, object?> StandardCalcs(DataField field)
+    public static object? Reduce(DataField field, string calc)
     {
-        double sum = 0, max = -double.MaxValue, min = double.MaxValue, logmin = double.MaxValue, delta = 0, step = double.MaxValue;
-        object? first = null, last = null;
-        double? lastNotNull = null, firstNotNull = null;
-        var count = 0;
-        var nonNullCount = 0;
-        var allIsNull = true;
-        var allIsZero = true;
-        var previousDeltaUp = true;
-        var isNumberField = field.Type is DataFieldType.Number or DataFieldType.Time;
-
-        for (var i = 0; i < field.Values.Count; i++)
+        if (calc == "lastNotNull") return field.Values.LastOrDefault(v => v is not null and not double.NaN);
+        var numbers = Numbers(field).ToList();
+        return calc switch
         {
-            var raw = field.Values[i];
-            if (i == 0) first = raw;
-            last = raw;
-            if (raw is null) continue;
-            count++;
-            double? current = raw switch
-            {
-                double d => d,
-                DateTime t => (t - DateTime.UnixEpoch).TotalMilliseconds,
-                bool b => b ? 1 : 0,
-                _ => null,
-            };
-            if (current is not { } value || double.IsNaN(value))
-            {
-                if (raw is string s && s.Length > 0) allIsZero = false;
-                continue;
-            }
-
-            var isFirst = firstNotNull is null;
-            if (isFirst) firstNotNull = value;
-            if (isNumberField)
-            {
-                sum += value;
-                allIsNull = false;
-                nonNullCount++;
-                if (!isFirst)
-                {
-                    var s = value - lastNotNull!.Value;
-                    if (step > s) step = s;
-                    if (lastNotNull > value)
-                    {
-                        previousDeltaUp = false;
-                    }
-                    else
-                    {
-                        if (previousDeltaUp) delta += s;
-                        previousDeltaUp = true;
-                    }
-                }
-
-                if (value > max) max = value;
-                if (value < min) min = value;
-                if (value < logmin && value > 0) logmin = value;
-            }
-
-            if (value != 0) allIsZero = false;
-            lastNotNull = value;
-        }
-
-        double? maxResult = max == -double.MaxValue ? null : max;
-        double? minResult = min == double.MaxValue ? null : min;
-        double? mean = nonNullCount > 0 ? sum / nonNullCount : null;
-        if (allIsNull) allIsZero = false;
-
-        return new Dictionary<string, object?>
-        {
-            ["sum"] = sum,
-            ["max"] = maxResult,
-            ["min"] = minResult,
-            ["logmin"] = logmin == double.MaxValue ? null : logmin,
-            ["mean"] = mean,
-            ["first"] = first,
-            ["last"] = last,
-            ["firstNotNull"] = firstNotNull,
-            ["lastNotNull"] = lastNotNull,
-            ["count"] = (double)count,
-            ["nonNullCount"] = (double)nonNullCount,
-            ["allIsNull"] = allIsNull,
-            ["allIsZero"] = allIsZero,
-            ["range"] = maxResult is { } mx && minResult is { } mn ? mx - mn : null,
-            ["diff"] = firstNotNull is { } f && lastNotNull is { } l ? l - f : null,
-            ["delta"] = delta,
-            ["step"] = step == double.MaxValue ? null : step,
+            "sum" => numbers.Sum(),
+            "mean" when numbers.Count > 0 => numbers.Sum() / numbers.Count,
+            _ => null,
         };
-    }
-
-    /// <summary>reduceField for the requested calcs. lastNotNull / last / first / firstNotNull use their dedicated reducers.</summary>
-    public static Dictionary<string, object?> Reduce(DataField field, IEnumerable<string> calcs)
-    {
-        var standard = StandardCalcs(field);
-        var result = new Dictionary<string, object?>();
-        foreach (var calc in calcs)
-        {
-            result[calc] = calc switch
-            {
-                "lastNotNull" => LastNotNull(field),
-                "firstNotNull" => FirstNotNull(field),
-                "last" => field.Values.Count > 0 ? field.Values[^1] : null,
-                "first" => field.Values.Count > 0 ? field.Values[0] : null,
-                _ => standard.TryGetValue(calc, out var v) ? v : null,
-            };
-        }
-
-        return result;
-    }
-
-    public static object? LastNotNull(DataField field)
-    {
-        for (var i = field.Values.Count - 1; i >= 0; i--)
-        {
-            var v = field.Values[i];
-            if (v is not null && !(v is double d && double.IsNaN(d))) return v;
-        }
-
-        return null;
-    }
-
-    public static object? FirstNotNull(DataField field)
-    {
-        foreach (var v in field.Values)
-        {
-            if (v is not null && !(v is double d && double.IsNaN(d))) return v;
-        }
-
-        return null;
     }
 
     public static NumericRange MinMax(DataField field)
     {
-        var calcs = StandardCalcs(field);
-        return new NumericRange(calcs["min"] as double?, calcs["max"] as double?);
+        var numbers = Numbers(field).ToList();
+        return numbers.Count == 0 ? new NumericRange(null, null) : new NumericRange(numbers.Min(), numbers.Max());
     }
+
+    private static IEnumerable<double> Numbers(DataField field) =>
+        field.Type == DataFieldType.Number ? field.Values.OfType<double>().Where(v => !double.IsNaN(v)) : Array.Empty<double>();
 
     /// <summary>scale.ts getMinMaxAndDelta for fields without a precomputed range.</summary>
     public static NumericRange MinMaxAndDelta(DataField field)
@@ -221,7 +90,7 @@ public static class FieldDisplayValues
         DisplayContext context, Func<string, string>? interpolate = null)
     {
         var calcs = Json.Strings(reduceOptions?["calcs"]).ToList();
-        if (calcs.Count == 0) calcs.Add("last");
+        if (calcs.Count == 0) calcs.Add("lastNotNull");
         var showAllValues = Json.Bool(reduceOptions?["values"]) ?? false;
         var limit = Json.Int(reduceOptions?["limit"]) is { } l and > 0 ? l : DefaultLimit;
         var fieldsPattern = Json.String(reduceOptions?["fields"]);
@@ -249,10 +118,9 @@ public static class FieldDisplayValues
                 }
                 else
                 {
-                    var reduced = FieldReducers.Reduce(field, calcs);
                     foreach (var calc in calcs)
                     {
-                        var display = DisplayProcessor.Display(field, reduced[calc], context);
+                        var display = DisplayProcessor.Display(field, FieldReducers.Reduce(field, calc), context);
                         var title = !string.IsNullOrEmpty(configured)
                             ? interpolate?.Invoke(configured!) ?? configured!
                             : FieldDisplayNames.Get(field, frame, frames);

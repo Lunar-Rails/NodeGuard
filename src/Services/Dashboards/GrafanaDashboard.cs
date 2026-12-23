@@ -135,8 +135,6 @@ public sealed class GrafanaPanel
 
     public int? MaxDataPoints { get; init; }
 
-    public bool Collapsed { get; init; }
-
     public required IReadOnlyList<GrafanaTarget> Targets { get; init; }
 
     public required JsonObject FieldConfigDefaults { get; init; }
@@ -180,7 +178,6 @@ public sealed class GrafanaPanel
             GridPos = new GridPos(Json.Int(grid?["x"]) ?? 0, Json.Int(grid?["y"]) ?? 0, Json.Int(grid?["w"]) ?? 24, Json.Int(grid?["h"]) ?? 8),
             Interval = Json.String(node["interval"]),
             MaxDataPoints = Json.Int(node["maxDataPoints"]),
-            Collapsed = Json.Bool(node["collapsed"]) ?? false,
             Targets = targets,
             FieldConfigDefaults = (node["fieldConfig"]?["defaults"] as JsonObject)?.DeepClone() as JsonObject ?? new JsonObject(),
             Overrides = (node["fieldConfig"]?["overrides"] as JsonArray)?.DeepClone() as JsonArray ?? new JsonArray(),

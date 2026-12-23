@@ -28,8 +28,6 @@ namespace NodeGuard.Services.Dashboards;
 /// </summary>
 public static class SqlFraming
 {
-    public const string TimeSeriesWide = "timeseries-wide";
-
     /// <param name="frame">The frame straight from <see cref="SqlResultConverter.ToFrame"/>.</param>
     /// <param name="format">"table" or "time_series" (anything else is treated as time_series, as in Grafana).</param>
     /// <param name="metricTypeOids">Postgres type of each column, to find the metric column.</param>
@@ -43,7 +41,6 @@ public static class SqlFraming
 
         var isTable = format == "table";
         var timeIndex = -1;
-        var timeEndIndex = -1;
         var metricIndex = -1;
         for (var i = 0; i < frame.Fields.Count; i++)
         {
@@ -51,12 +48,6 @@ public static class SqlFraming
             if (name == "time")
             {
                 timeIndex = i;
-            }
-
-            if (isTable && string.Equals(name, "timeend", StringComparison.OrdinalIgnoreCase))
-            {
-                timeEndIndex = i;
-                continue;
             }
 
             if (name == "metric")
@@ -70,7 +61,6 @@ public static class SqlFraming
         }
 
         if (timeIndex != -1) ConvertTimeColumn(frame, timeIndex);
-        if (timeEndIndex != -1) ConvertTimeColumn(frame, timeEndIndex);
 
         if (isTable)
         {
@@ -201,7 +191,7 @@ public static class SqlFraming
 
         var timeField = longFrame.Fields[schema.TimeIndex];
         var wideTime = new DataField(timeField.Name, DataFieldType.Time) { Nullable = false };
-        var wide = new DataFrame(longFrame.Name, new List<DataField> { wideTime }) { Meta = longFrame.Meta.Clone() };
+        var wide = new DataFrame(longFrame.Name, new List<DataField> { wideTime });
 
         var sortKeys = schema.FactorIndices.Select(i => longFrame.Fields[i].Name).ToList();
         var lastTime = TimeAt(longFrame, schema, 0);
@@ -228,7 +218,7 @@ public static class SqlFraming
                     }
 
                     if (fill is null) continue;
-                    field.Values[rowCounter] = GetMissing(fill, field, rowCounter - 1);
+                    field.Values[rowCounter] = Missing(fill, field);
                 }
             }
 
@@ -269,21 +259,20 @@ public static class SqlFraming
                         }
                     }
 
-                    var nullable = longField.Nullable || (fill is not null && fill.Mode != FillMode.Value);
                     var newField = new DataField(longField.Name, longField.Type, labels: labels)
                     {
-                        Nullable = nullable,
+                        Nullable = longField.Nullable,
                         SourceType = longField.SourceType,
                     };
                     for (var i = 0; i <= rowCounter; i++)
                     {
-                        newField.Values.Add(nullable ? null : ZeroValue(longField.Type));
+                        newField.Values.Add(longField.Nullable ? null : ZeroValue(longField.Type));
                     }
 
                     wide.Fields.Add(newField);
                     if (fill is not null)
                     {
-                        var fillValue = GetMissing(fill, newField, rowCounter - 1);
+                        var fillValue = Missing(fill, newField);
                         for (var i = 0; i < rowCounter; i++)
                         {
                             newField.Values[i] = fillValue;
@@ -302,7 +291,6 @@ public static class SqlFraming
         }
 
         SortWideFrameFields(wide, sortKeys);
-        wide.Meta.Type = TimeSeriesWide;
         return wide;
     }
 
@@ -327,14 +315,7 @@ public static class SqlFraming
         return JsonSerializer.Serialize(sorted);
     }
 
-    /// <summary>data.GetMissing.</summary>
-    private static object? GetMissing(FillMissing fill, DataField field, int previousRow) => fill.Mode switch
-    {
-        FillMode.Null => null,
-        FillMode.Value => field.Type == DataFieldType.Number ? fill.Value : null,
-        FillMode.Previous => previousRow >= 0 ? field.Values[previousRow] : null,
-        _ => null,
-    };
+    private static object? Missing(FillMissing fill, DataField field) => field.Type == DataFieldType.Number ? fill.Value : null;
 
     /// <summary>data.SortWideFrameFields: time first, then by name, then by the given label keys.</summary>
     public static void SortWideFrameFields(DataFrame frame, IReadOnlyList<string> keys)
@@ -399,20 +380,10 @@ public static class SqlFraming
         var fromUnix = (long)Math.Floor((from - DateTime.UnixEpoch).TotalSeconds);
         var start = DateTime.UnixEpoch.AddSeconds(fromUnix / intervalSeconds * intervalSeconds);
         var points = (to - start).Ticks / fill.Interval.Ticks;
-        if (points > DashboardQueryExecutor.RowLimit)
-        {
-            frame.Meta.Notices.Add("Fill operation skipped: time range and interval would require more points than the configured row limit");
-            return frame;
-        }
-
+        if (points > DashboardQueryExecutor.RowLimit) return frame;
         var schema = TimeSeriesSchema.Of(frame);
-        if (schema.Kind == TimeSeriesKind.Not)
-        {
-            frame.Meta.Notices.Add("Failed to resample dataframe");
-            return frame;
-        }
-
-        var result = new DataFrame(frame.Name, frame.Fields.Select(f => f.CloneEmpty()).ToList()) { Meta = frame.Meta };
+        if (schema.Kind == TimeSeriesKind.Not) return frame;
+        var result = new DataFrame(frame.Name, frame.Fields.Select(f => f.CloneEmpty()).ToList());
         var lastSeen = -1;
         var timeField = frame.Fields[schema.TimeIndex];
         var rowLength = frame.Length;
@@ -454,7 +425,7 @@ public static class SqlFraming
                 {
                     value = intermediate.Count > 0
                         ? frame.Fields[f].Values[intermediate[^1]]
-                        : GetMissing(fill, frame.Fields[f], lastSeen);
+                        : Missing(fill, frame.Fields[f]);
                 }
                 else if (lastSeen >= 0)
                 {

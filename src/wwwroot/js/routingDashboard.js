@@ -89,8 +89,6 @@ export function formatValue(unit, value, decimals) {
             const v = scaledUnits(1000, ['', 'K', 'M', 'B', 'T'], Math.abs(value), decimals);
             return (negative ? '-' : '') + BITCOIN + v.text + (v.suffix ?? '');
         }
-        case 'string':
-            return String(value);
         default:
             return toFixed(value, decimals) + ' ' + unit;
     }

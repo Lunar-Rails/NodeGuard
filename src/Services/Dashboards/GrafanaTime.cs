@@ -304,7 +304,8 @@ public static class GrafanaTime
         return sb.ToString();
     }
 
-    private static (string Digits, int DecimalPoint) Digits(string roundTrip)
+    /// <summary>Significant digits and decimal point position of a round-trip ("R") number.</summary>
+    internal static (string Digits, int DecimalPoint) Digits(string roundTrip)
     {
         var mantissa = roundTrip;
         var exponent = 0;

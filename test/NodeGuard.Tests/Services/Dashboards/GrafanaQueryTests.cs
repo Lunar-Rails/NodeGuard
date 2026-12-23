@@ -105,13 +105,13 @@ public class SqlMacroEngineTests
     private static readonly DateTime From = DateTime.UnixEpoch.AddMilliseconds(1712440800000);
     private static readonly DateTime To = DateTime.UnixEpoch.AddMilliseconds(1734444000000);
 
-    private const string Sql = "SELECT '$__interval' AS iv, $__interval_ms AS ivms, $__timeGroup(x, $__interval), $__timeGroupAlias(y,'7d'), $__timeFilter(z), $__unixEpochFrom() -- c\n/* b */ FROM t";
+    private const string Sql = "SELECT '$__interval' AS iv, $__interval_ms AS ivms, $__timeGroup(x, $__interval), $__timeGroupAlias(y,'7d'), $__timeFilter(z) -- c\n/* b */ FROM t";
 
     /// <summary>Expected strings are Grafana 12.4's executedQueryString for the same input.</summary>
     [Theory]
-    [InlineData(10_800_000, "SELECT '3h' AS iv, 10800000 AS ivms, floor(extract(epoch from x)/10800)*10800 AS \"time\", floor(extract(epoch from y)/604800)*604800 AS \"time\", z BETWEEN '2024-04-06T22:00:00Z' AND '2024-12-17T14:00:00Z', 1712440800 \n FROM t")]
-    [InlineData(2_592_000_000, "SELECT '30d' AS iv, 2592000000 AS ivms, floor(extract(epoch from x)/2.592e+06)*2.592e+06 AS \"time\", floor(extract(epoch from y)/604800)*604800 AS \"time\", z BETWEEN '2024-04-06T22:00:00Z' AND '2024-12-17T14:00:00Z', 1712440800 \n FROM t")]
-    [InlineData(500, "SELECT '500ms' AS iv, 500 AS ivms, floor(extract(epoch from x)/0.5)*0.5 AS \"time\", floor(extract(epoch from y)/604800)*604800 AS \"time\", z BETWEEN '2024-04-06T22:00:00Z' AND '2024-12-17T14:00:00Z', 1712440800 \n FROM t")]
+    [InlineData(10_800_000, "SELECT '3h' AS iv, 10800000 AS ivms, floor(extract(epoch from x)/10800)*10800 AS \"time\", floor(extract(epoch from y)/604800)*604800 AS \"time\", z BETWEEN '2024-04-06T22:00:00Z' AND '2024-12-17T14:00:00Z' \n FROM t")]
+    [InlineData(2_592_000_000, "SELECT '30d' AS iv, 2592000000 AS ivms, floor(extract(epoch from x)/2.592e+06)*2.592e+06 AS \"time\", floor(extract(epoch from y)/604800)*604800 AS \"time\", z BETWEEN '2024-04-06T22:00:00Z' AND '2024-12-17T14:00:00Z' \n FROM t")]
+    [InlineData(500, "SELECT '500ms' AS iv, 500 AS ivms, floor(extract(epoch from x)/0.5)*0.5 AS \"time\", floor(extract(epoch from y)/604800)*604800 AS \"time\", z BETWEEN '2024-04-06T22:00:00Z' AND '2024-12-17T14:00:00Z' \n FROM t")]
     public void Expand_MatchesGrafanaExecutedQuery(long intervalMs, string expected)
     {
         var result = SqlMacroEngine.Expand(Sql, new MacroContext(From, To, intervalMs, To));
@@ -124,7 +124,7 @@ public class SqlMacroEngineTests
         var result = SqlMacroEngine.Expand("SELECT $__timeGroup(\"EventTimestamp\", '1h', 0) AS \"time\" FROM e GROUP BY 1",
             new MacroContext(From, To, 60_000, To));
         result.Sql.Should().Be("SELECT floor(extract(epoch from \"EventTimestamp\")/3600)*3600 AS \"time\" FROM e GROUP BY 1");
-        result.Fill.Should().Be(new FillMissing(FillMode.Value, 0, TimeSpan.FromHours(1)));
+        result.Fill.Should().Be(new FillMissing(0, TimeSpan.FromHours(1)));
     }
 
     [Fact]
