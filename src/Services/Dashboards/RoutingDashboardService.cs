@@ -26,8 +26,7 @@ public sealed record PanelRequest(DashboardTimeRange TimeRange, TemplateVariable
 
 public sealed record TargetRun(string RefId, string? ExecutedSql, double DbMs, double QueueMs, int Rows, string? Error);
 
-public sealed record PanelQueryResult(IReadOnlyDictionary<string, List<DataFrame>> FramesByRefId, IReadOnlyList<DataFrame> ResponseFrames,
-    IReadOnlyList<TargetRun> Targets, IReadOnlyList<string> Errors, long IntervalMs, double ProcessingMs);
+public sealed record PanelQueryResult(IReadOnlyList<DataFrame> ResponseFrames, IReadOnlyList<TargetRun> Targets, IReadOnlyList<string> Errors, long IntervalMs, double ProcessingMs);
 
 public sealed record PanelResult(PanelView View, IReadOnlyList<TargetRun> Targets, double TotalMs, double DbMs, double ProcessingMs, long IntervalMs, string? Error)
 {
@@ -127,7 +126,7 @@ public sealed class RoutingDashboardService
     /// The Grafana backend half of a panel: runs its SQL and returns the frames Grafana's /api/ds/query would
     /// return (before transformations and field config).
     /// </summary>
-    public async Task<PanelQueryResult> QueryPanelAsync(GrafanaPanel panel, PanelRequest request, CancellationToken cancellationToken)
+    private async Task<PanelQueryResult> QueryPanelAsync(GrafanaPanel panel, PanelRequest request, CancellationToken cancellationToken)
     {
         var resolution = panel.MaxDataPoints ?? Math.Max(1, request.WidthPx);
         var intervalMs = GrafanaTime.CalculateIntervalMs(request.TimeRange.From, request.TimeRange.To, resolution, panel.Interval);
@@ -151,9 +150,8 @@ public sealed class RoutingDashboardService
         var runs = await Task.WhenAll(prepared.Select(p => RunTargetAsync(p.Target, p.Expanded, p.Error, request, cancellationToken)));
         var processing = Stopwatch.StartNew();
         var errors = runs.Where(r => r.Run.Error is not null).Select(r => $"{r.Run.RefId}: {r.Run.Error}").ToList();
-        var byRefId = runs.ToDictionary(r => r.Run.RefId, r => r.Frames);
         var responseFrames = runs.SelectMany(r => r.Frames).ToList();
-        return new PanelQueryResult(byRefId, responseFrames, runs.Select(r => r.Run).ToList(), errors, intervalMs, processing.Elapsed.TotalMilliseconds);
+        return new PanelQueryResult(responseFrames, runs.Select(r => r.Run).ToList(), errors, intervalMs, processing.Elapsed.TotalMilliseconds);
     }
 
     private async Task<(TargetRun Run, List<DataFrame> Frames)> RunTargetAsync(GrafanaTarget target, ExpandedSql? expanded, string? preparationError,
