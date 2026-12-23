@@ -21,52 +21,117 @@ using AutoMapper;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using NodeGuard.Automapper;
 using NodeGuard.Data.Models;
-using NodeGuard.Data.Repositories.Interfaces;
 using NodeGuard.Services;
+using NSubstitute;
 
 namespace NodeGuard.Data.Repositories;
 
-/// <summary>
-/// RBF replacements point at the request they replace through BumpingWalletWithdrawalRequestId, and a request's status
-/// only describes its own transaction. These reads answer the questions built on that link: every request a reference
-/// id maps to (the whole chain, each reporting its own status), the replacements of a request, the chain a request
-/// belongs to, and which rows the monitor's reconciliation has to look at.
-/// </summary>
 public class WalletWithdrawalRequestRepositoryTests
 {
     private const string Reference = "store-settlement-1";
+    private const int WalletId = 3;
+    private const string TxId = "4f7c3a1b2d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8";
 
-    private readonly Random _random = new();
+    private readonly DbContextOptions<ApplicationDbContext> _options = new DbContextOptionsBuilder<ApplicationDbContext>()
+        .UseInMemoryDatabase("WalletWithdrawalRequestRepositoryTests" + Guid.NewGuid())
+        .Options;
+    private readonly IWithdrawalEventPublisher _publisher = Substitute.For<IWithdrawalEventPublisher>();
+    private readonly WalletWithdrawalRequestRepository _repository;
 
-    private Mock<IDbContextFactory<ApplicationDbContext>> SetupDbContextFactory()
+    public WalletWithdrawalRequestRepositoryTests()
     {
-        var dbContextFactory = new Mock<IDbContextFactory<ApplicationDbContext>>();
-        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-            .UseInMemoryDatabase(databaseName: "WalletWithdrawalRequestRepositoryTests" + _random.Next())
-            .Options;
-        var context = () => new ApplicationDbContext(options);
-        dbContextFactory.Setup(x => x.CreateDbContext()).Returns(context);
-        dbContextFactory.Setup(x => x.CreateDbContextAsync(default)).ReturnsAsync(context);
-        return dbContextFactory;
+        var factory = Substitute.For<IDbContextFactory<ApplicationDbContext>>();
+        factory.CreateDbContext().Returns(_ => new ApplicationDbContext(_options));
+        factory.CreateDbContextAsync(Arg.Any<CancellationToken>()).Returns(_ => new ApplicationDbContext(_options));
+        var mapper = new MapperConfiguration(config => { config.AddProfile<MapperProfile>(); }).CreateMapper();
+
+        _repository = new WalletWithdrawalRequestRepository(
+            new Repository<WalletWithdrawalRequest>(NullLogger<WalletWithdrawalRequest>.Instance),
+            NullLogger<WalletWithdrawalRequestRepository>.Instance,
+            factory,
+            mapper,
+            notificationService: null!,
+            Substitute.For<INBXplorerService>(),
+            _publisher);
     }
 
-    // NotificationService is not used by the reads under test.
-    private static WalletWithdrawalRequestRepository CreateRepository(Mock<IDbContextFactory<ApplicationDbContext>> factory)
-        => new(new Mock<IRepository<WalletWithdrawalRequest>>().Object,
-            NullLogger<WalletWithdrawalRequestRepository>.Instance,
-            factory.Object,
-            new Mock<IMapper>().Object,
-            null!,
-            new Mock<INBXplorerService>().Object);
+    private WalletWithdrawalRequest Seed(WalletWithdrawalRequestStatus status, string? txId = null)
+    {
+        using var context = new ApplicationDbContext(_options);
+        var request = new WalletWithdrawalRequest
+        {
+            Description = "event diff",
+            WalletId = WalletId,
+            Status = status,
+            TxId = txId,
+        };
+        context.WalletWithdrawalRequests.Add(request);
+        context.SaveChanges();
+        context.Entry(request).State = EntityState.Detached;
+        return request;
+    }
+
+    [Fact]
+    public void Update_ReadsTheStateBeforeTheWriteAndPublishesItAfter()
+    {
+        var request = Seed(WalletWithdrawalRequestStatus.FinalizingPSBT);
+        var before = new WithdrawalStateBeforeUpdate(WalletId, request.Id, WalletWithdrawalRequestStatus.FinalizingPSBT, null);
+        WalletWithdrawalRequestStatus? storedWhenRead = null;
+        _publisher.ReadBeforeUpdate(request).Returns(_ =>
+        {
+            using var context = new ApplicationDbContext(_options);
+            storedWhenRead = context.WalletWithdrawalRequests.AsNoTracking().Single(x => x.Id == request.Id).Status;
+            return before;
+        });
+
+        request.Status = WalletWithdrawalRequestStatus.OnChainConfirmationPending;
+        request.TxId = TxId;
+        var (ok, _) = _repository.Update(request);
+
+        ok.Should().BeTrue();
+        storedWhenRead.Should().Be(WalletWithdrawalRequestStatus.FinalizingPSBT, "the state is read before the write");
+        _publisher.Received(1).PublishUpdated(before, request);
+    }
+
+    [Fact]
+    public void Update_LeavesTheSubscriberCheckToThePublisher()
+    {
+        var request = Seed(WalletWithdrawalRequestStatus.OnChainConfirmationPending, TxId);
+        _publisher.ReadBeforeUpdate(request).Returns((WithdrawalStateBeforeUpdate?)null);
+
+        request.Status = WalletWithdrawalRequestStatus.OnChainConfirmed;
+        _repository.Update(request).Item1.Should().BeTrue();
+
+        _publisher.Received(1).ReadBeforeUpdate(request);
+        _publisher.Received(1).PublishUpdated(null, request);
+    }
+
+    [Fact]
+    public void Update_FailedWrite_PublishesNothing()
+    {
+        var missing = new WalletWithdrawalRequest
+        {
+            Id = 9999,
+            Description = "never saved",
+            WalletId = WalletId,
+            Status = WalletWithdrawalRequestStatus.Cancelled
+        };
+        _publisher.ReadBeforeUpdate(missing)
+            .Returns(new WithdrawalStateBeforeUpdate(WalletId, missing.Id, WalletWithdrawalRequestStatus.Pending, null));
+
+        _repository.Update(missing).Item1.Should().BeFalse();
+
+        _publisher.DidNotReceiveWithAnyArgs().PublishUpdated(default, default!);
+    }
 
     private async Task<WalletWithdrawalRequestRepository> SeedAsync(params WalletWithdrawalRequest[] requests)
     {
-        var factory = SetupDbContextFactory();
-        await using var context = await factory.Object.CreateDbContextAsync();
+        await using var context = new ApplicationDbContext(_options);
         await context.WalletWithdrawalRequests.AddRangeAsync(requests);
         await context.SaveChangesAsync();
-        return CreateRepository(factory);
+        return _repository;
     }
 
     private static WalletWithdrawalRequest Request(int id, WalletWithdrawalRequestStatus status, int? replaces = null,

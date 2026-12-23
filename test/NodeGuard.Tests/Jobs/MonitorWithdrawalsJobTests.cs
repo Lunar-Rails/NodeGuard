@@ -124,6 +124,8 @@ public class MonitorWithdrawalsJobTests
 
         unknown.Status.Should().Be(WalletWithdrawalRequestStatus.OnChainConfirmationPending);
         settling.Status.Should().Be(WalletWithdrawalRequestStatus.OnChainConfirmed);
+        _requests.Verify(x => x.Update(settling), Times.Once);
+        _requests.Verify(x => x.Update(unknown), Times.Never);
     }
 
     [Fact]
@@ -136,6 +138,8 @@ public class MonitorWithdrawalsJobTests
 
         await act.Should().NotThrowAsync();
         settling.Status.Should().Be(WalletWithdrawalRequestStatus.OnChainConfirmed);
+        _requests.Verify(x => x.Update(settling), Times.Once);
+        _requests.Verify(x => x.Update(failing), Times.Never);
         _events.Should().Contain("reconcile");
     }
 

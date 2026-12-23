@@ -59,6 +59,12 @@ namespace NodeGuard.Services
     }
 
     /// <summary>
+    /// Our own side's advertised policy on one channel, as LND's FeeReport states it. A rate without
+    /// its base fee cannot reproduce a policy, so the two travel together.
+    /// </summary>
+    public record LocalOutboundPolicy(long FeeRatePpm, long BaseFeeMsat);
+
+    /// <summary>
     /// Service to interact with LND
     /// </summary>
     public interface ILightningService
@@ -118,6 +124,14 @@ namespace NodeGuard.Services
         public Task<Dictionary<ulong, ChannelState>> GetChannelsState();
 
         /// <summary>
+        /// Gets a dictionary of the local and remote balance of the channels of a single node, from that
+        /// node's own point of view. Use this whenever balances are shown for a specific node.
+        /// </summary>
+        /// <param name="node"></param>
+        /// <returns></returns>
+        public Task<Dictionary<ulong, ChannelState>> GetChannelsState(Node node);
+
+        /// <summary>
         /// Cancels a pending channel from LND PSBT-based funding of channels
         /// </summary>
         /// <param name="source"></param>
@@ -143,6 +157,13 @@ namespace NodeGuard.Services
         /// <param name="node"></param>
         /// <returns></returns>
         public Task<uint?> GetBlockHeight(Node node);
+
+        /// <summary>
+        /// Checks that the LND behind the node's endpoint and macaroon is the node itself: its identity pubkey is the
+        /// node's. Returns null when it is, and otherwise why it could not be confirmed (a different pubkey, or the
+        /// LND could not be asked).
+        /// </summary>
+        public Task<string?> GetNodeIdentityError(Node node);
 
         /// <summary>
         /// Lists all channels for a given node
@@ -218,6 +239,14 @@ namespace NodeGuard.Services
         Task<Dictionary<ulong, long>?> GetLocalOutboundFeeRatesPpmAsync(Node node);
 
         /// <summary>
+        /// Local-outbound policy — base fee and rate together — for every channel on the node, keyed
+        /// by LND chan_id. Same call and same null contract as
+        /// <see cref="GetLocalOutboundFeeRatesPpmAsync"/>; callers wanting to reproduce a policy need
+        /// the pair, because a rate without its base fee is not one.
+        /// </summary>
+        Task<Dictionary<ulong, LocalOutboundPolicy>?> GetLocalOutboundPoliciesAsync(Node node);
+
+        /// <summary>
         /// Sets the channel fee policy for a given channel identified by its chanPoint
         /// </summary>
         /// <param name="chanPoint"></param>
@@ -263,6 +292,11 @@ namespace NodeGuard.Services
         private readonly ILightningClientService _lightningClientService;
         private readonly ILightningRouterService _lightningRouterService;
         private readonly IAuditService _auditService;
+
+        /// <summary>
+        /// How long the identity check waits for the LND to answer before treating the node as unconfirmed
+        /// </summary>
+        public TimeSpan IdentityCheckTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
         public LightningService(ILogger<LightningService> logger,
             IChannelOperationRequestRepository channelOperationRequestRepository,
@@ -360,6 +394,17 @@ namespace NodeGuard.Services
                 channelOperationRequest.Id,
                 source.Name,
                 destination.Name);
+
+            // A node's endpoint and macaroon can be edited, so the LND they lead to is asked who it is before the
+            // wallet funds a channel on it: otherwise the funds would open a channel on whatever node answers
+            var identityError = await GetNodeIdentityError(source);
+            if (identityError != null)
+            {
+                _logger.LogError(
+                    "Channel open request {RequestId} refused, the source node could not be confirmed: {Reason}",
+                    channelOperationRequest.Id, identityError);
+                throw new InvalidOperationException(identityError);
+            }
 
             var combinedPSBT = GetCombinedPsbt(channelOperationRequest, _logger);
 
@@ -1246,8 +1291,8 @@ namespace NodeGuard.Services
             {
                 _logger.LogError(
                     "Cannot generate base template PSBT for {Visibility} channel operation request: {RequestId}, no UTXOs found for the wallet: {WalletId}",
-                    channelOperationRequest.Id,
                     channelOperationRequest.IsChannelPrivate ? "private" : "public",
+                    channelOperationRequest.Id,
                     channelOperationRequest.WalletId);
 
                 return (null, true); //true means no UTXOS
@@ -1592,22 +1637,50 @@ namespace NodeGuard.Services
                     // We skip and wait for the other node to report the channel
                     if (!ChannelOwnershipHelper.IsOwnedByManagedNode(channel, nodes)) continue;
 
-                    var htlcsLocal = channel.PendingHtlcs.Where(x => x.Incoming == true).Sum(x => x.Amount);
-                    var htlcsRemote = channel.PendingHtlcs.Where(x => x.Incoming == false).Sum(x => x.Amount);
-
-                    var localBalance = channel.LocalBalance + htlcsLocal;
-                    var remoteBalance = channel.RemoteBalance + htlcsRemote;
-
-                    result.TryAdd(channel.ChanId, new ChannelState()
-                    {
-                        LocalBalance = localBalance,
-                        RemoteBalance = remoteBalance,
-                        Active = channel.Active
-                    });
+                    result.TryAdd(channel.ChanId, ToChannelState(channel));
                 }
             }
 
             return result;
+        }
+
+        public async Task<Dictionary<ulong, ChannelState>> GetChannelsState(Node node)
+        {
+            if (node == null) throw new ArgumentNullException(nameof(node));
+
+            var result = new Dictionary<ulong, ChannelState>();
+
+            var listChannelsResponse = await _lightningClientService.ListChannels(node);
+            if (listChannelsResponse == null)
+            {
+                _logger.LogError("Error while getting channels for node: {NodeId}", node.Id);
+                return result;
+            }
+
+            // No ownership de-dup here: the caller asked for this node's own point of view, and a
+            // channel between two managed nodes reports mirrored local/remote on each side.
+            foreach (var channel in listChannelsResponse.Channels)
+            {
+                if (channel == null) continue;
+
+                result.TryAdd(channel.ChanId, ToChannelState(channel));
+            }
+
+            return result;
+        }
+
+        // Pending HTLCs are credited back to the side that will keep the funds if they settle.
+        private static ChannelState ToChannelState(Lnrpc.Channel channel)
+        {
+            var htlcsLocal = channel.PendingHtlcs.Where(x => x.Incoming == true).Sum(x => x.Amount);
+            var htlcsRemote = channel.PendingHtlcs.Where(x => x.Incoming == false).Sum(x => x.Amount);
+
+            return new ChannelState()
+            {
+                LocalBalance = channel.LocalBalance + htlcsLocal,
+                RemoteBalance = channel.RemoteBalance + htlcsRemote,
+                Active = channel.Active
+            };
         }
 
         public async Task<uint?> GetBlockHeight(Node node)
@@ -1616,6 +1689,34 @@ namespace NodeGuard.Services
 
             var info = await _lightningClientService.GetInfo(node);
             return info?.BlockHeight;
+        }
+
+        public async Task<string?> GetNodeIdentityError(Node node)
+        {
+            if (node == null) throw new ArgumentNullException(nameof(node));
+
+            GetInfoResponse? info;
+            try
+            {
+                // GetInfo has no gRPC deadline: an LND that never answers would otherwise hang the caller
+                info = await _lightningClientService.GetInfo(node).WaitAsync(IdentityCheckTimeout);
+            }
+            catch (TimeoutException)
+            {
+                info = null;
+            }
+
+            if (info == null)
+            {
+                return $"The LND at {node.Endpoint} could not be asked for its identity, so it cannot be confirmed to be node {node.Name}";
+            }
+
+            if (!string.Equals(info.IdentityPubkey, node.PubKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"The LND at {node.Endpoint} is {info.IdentityPubkey}, not node {node.Name} ({node.PubKey})";
+            }
+
+            return null;
         }
 
         public async Task<ListChannelsResponse?> ListChannels(Node node)
@@ -1823,6 +1924,21 @@ namespace NodeGuard.Services
             foreach (var fee in report.ChannelFees)
             {
                 byChanId[fee.ChanId] = fee.FeePerMil;
+            }
+
+            return byChanId;
+        }
+
+        public async Task<Dictionary<ulong, LocalOutboundPolicy>?> GetLocalOutboundPoliciesAsync(Node node)
+        {
+            var report = await _lightningClientService.FeeReport(node);
+            if (report == null) return null;
+
+            // Same last-wins indexer rationale as GetLocalOutboundFeeRatesPpmAsync.
+            var byChanId = new Dictionary<ulong, LocalOutboundPolicy>(report.ChannelFees.Count);
+            foreach (var fee in report.ChannelFees)
+            {
+                byChanId[fee.ChanId] = new LocalOutboundPolicy(fee.FeePerMil, fee.BaseFeeMsat);
             }
 
             return byChanId;

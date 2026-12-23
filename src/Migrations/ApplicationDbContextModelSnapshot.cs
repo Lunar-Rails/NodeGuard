@@ -496,6 +496,81 @@ namespace NodeGuard.Migrations
                     b.ToTable("ChannelFeeStates");
                 });
 
+            modelBuilder.Entity("NodeGuard.Data.Models.ChannelOpenRecommendation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("ChannelOperationRequestId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreationDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DismissReason")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<long>("EarnedFeeSats")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("InheritedBaseFeeMsat")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("InheritedFeeRatePpm")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsReservedPeer")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("LastEvidenceAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("NodeId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("PeerCapacitySats")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PeerPubKey")
+                        .IsRequired()
+                        .HasMaxLength(66)
+                        .HasColumnType("character varying(66)");
+
+                    b.Property<int>("Refusals")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("SettledOutSats")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("SuggestedCapacitySats")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdateDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("UsableLocalSats")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChannelOperationRequestId");
+
+                    b.HasIndex("NodeId", "PeerPubKey");
+
+                    b.HasIndex(new[] { "NodeId", "PeerPubKey" }, "IX_ChannelOpenRecommendations_Open")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 0");
+
+                    b.ToTable("ChannelOpenRecommendations");
+                });
+
             modelBuilder.Entity("NodeGuard.Data.Models.ChannelOperationRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -984,6 +1059,27 @@ namespace NodeGuard.Migrations
                     b.Property<bool>("AllowPositiveInboundFees")
                         .HasColumnType("boolean");
 
+                    b.Property<TimeSpan?>("AutoChannelOpenBudgetRefreshInterval")
+                        .HasColumnType("interval");
+
+                    b.Property<long?>("AutoChannelOpenBudgetSats")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("AutoChannelOpenBudgetStartDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("AutoChannelOpenEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("AutoChannelOpenMode")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("AutoChannelOpenSizeSats")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("AutoChannelOpenWalletId")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("AutoLiquidityManagementEnabled")
                         .HasColumnType("boolean");
 
@@ -1122,6 +1218,8 @@ namespace NodeGuard.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AutoChannelOpenWalletId");
+
                     b.HasIndex("FundsDestinationWalletId");
 
                     b.HasIndex("PubKey")
@@ -1218,6 +1316,78 @@ namespace NodeGuard.Migrations
                     b.HasIndex("UserRequestorId");
 
                     b.ToTable("Rebalances");
+                });
+
+            modelBuilder.Entity("NodeGuard.Data.Models.ReservedChannelOpenPeer", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<long>("BaseFeeMsat")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("BudgetPct")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreationDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("FeeRatePpm")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("NodeId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PeerNodeId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdateDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PeerNodeId");
+
+                    b.HasIndex("NodeId", "PeerNodeId")
+                        .IsUnique();
+
+                    b.ToTable("ReservedChannelOpenPeers");
+                });
+
+            modelBuilder.Entity("NodeGuard.Data.Models.SparkSignerIdentity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Account")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreationDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IdentityPublicKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SeedFingerprint")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdateDatetime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SeedFingerprint", "Account")
+                        .IsUnique();
+
+                    b.ToTable("SparkSignerIdentities");
                 });
 
             modelBuilder.Entity("NodeGuard.Data.Models.SwapOut", b =>
@@ -1744,6 +1914,24 @@ namespace NodeGuard.Migrations
                     b.Navigation("Channel");
                 });
 
+            modelBuilder.Entity("NodeGuard.Data.Models.ChannelOpenRecommendation", b =>
+                {
+                    b.HasOne("NodeGuard.Data.Models.ChannelOperationRequest", "ChannelOperationRequest")
+                        .WithMany()
+                        .HasForeignKey("ChannelOperationRequestId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("NodeGuard.Data.Models.Node", "Node")
+                        .WithMany("ChannelOpenRecommendations")
+                        .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ChannelOperationRequest");
+
+                    b.Navigation("Node");
+                });
+
             modelBuilder.Entity("NodeGuard.Data.Models.ChannelOperationRequest", b =>
                 {
                     b.HasOne("NodeGuard.Data.Models.Channel", "Channel")
@@ -1857,6 +2045,10 @@ namespace NodeGuard.Migrations
 
             modelBuilder.Entity("NodeGuard.Data.Models.Node", b =>
                 {
+                    b.HasOne("NodeGuard.Data.Models.Wallet", "AutoChannelOpenWallet")
+                        .WithMany()
+                        .HasForeignKey("AutoChannelOpenWalletId");
+
                     b.HasOne("NodeGuard.Data.Models.Wallet", "FundsDestinationWallet")
                         .WithMany()
                         .HasForeignKey("FundsDestinationWalletId");
@@ -1865,6 +2057,8 @@ namespace NodeGuard.Migrations
                         .WithMany()
                         .HasForeignKey("SparkWalletId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AutoChannelOpenWallet");
 
                     b.Navigation("FundsDestinationWallet");
                 });
@@ -1891,6 +2085,25 @@ namespace NodeGuard.Migrations
                     b.Navigation("SourceChannel");
 
                     b.Navigation("UserRequestor");
+                });
+
+            modelBuilder.Entity("NodeGuard.Data.Models.ReservedChannelOpenPeer", b =>
+                {
+                    b.HasOne("NodeGuard.Data.Models.Node", "Node")
+                        .WithMany("ReservedChannelOpenPeers")
+                        .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("NodeGuard.Data.Models.Node", "PeerNode")
+                        .WithMany()
+                        .HasForeignKey("PeerNodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Node");
+
+                    b.Navigation("PeerNode");
                 });
 
             modelBuilder.Entity("NodeGuard.Data.Models.SwapOut", b =>
@@ -1988,9 +2201,13 @@ namespace NodeGuard.Migrations
 
             modelBuilder.Entity("NodeGuard.Data.Models.Node", b =>
                 {
+                    b.Navigation("ChannelOpenRecommendations");
+
                     b.Navigation("ChannelOperationRequestsAsDestination");
 
                     b.Navigation("ChannelOperationRequestsAsSource");
+
+                    b.Navigation("ReservedChannelOpenPeers");
 
                     b.Navigation("SwapOuts");
                 });

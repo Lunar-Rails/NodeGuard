@@ -64,7 +64,7 @@ public class MonitorWithdrawalsJob : IJob
                 var getTxResult = await _nbXplorerService.GetTransactionAsync(uint256.Parse(walletWithdrawalRequest.TxId), default);
                 if (getTxResult == null)
                 {
-                    _logger.LogWarning("Transaction {TxId} of withdrawal request {RequestId} is unknown to NBXplorer",
+                    _logger.LogWarning("NBXplorer does not know the transaction {TxId} of withdrawal request {RequestId}",
                         walletWithdrawalRequest.TxId, walletWithdrawalRequest.Id);
                     continue;
                 }
@@ -87,7 +87,8 @@ public class MonitorWithdrawalsJob : IJob
             catch (Exception e)
             {
                 // One request must not stop the rest of the batch.
-                _logger.LogError(e, "Error while monitoring TxId: {TxId}", walletWithdrawalRequest.TxId);
+                _logger.LogError(e, "Error while monitoring TxId: {TxId} of withdrawal request {RequestId}",
+                    walletWithdrawalRequest.TxId, walletWithdrawalRequest.Id);
             }
         }
 

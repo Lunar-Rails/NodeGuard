@@ -165,7 +165,16 @@ public enum AuditActionType
 
     // Spark transit wallet alerts
     SparkBalanceStuck,
-    SparkExitOverdue
+    SparkExitOverdue,
+
+    // Withdrawal interceptors (SubscribeWalletEvents with intercept_withdrawals)
+    WithdrawalInterceptorConnected,
+    WithdrawalInterceptorDisconnected,
+    WithdrawalAllowedByIntegrator,
+    WithdrawalBlockedByIntegrator,
+
+    // RBF cancellation: a replacement request that sends the funds back to the wallet
+    RbfCancel
 }
 
 /// <summary>
@@ -196,5 +205,6 @@ public enum AuditObjectType
     UTXO,
     InternalWallet,
     Session,
-    Rebalance
+    Rebalance,
+    ChannelOpenRecommendation
 }

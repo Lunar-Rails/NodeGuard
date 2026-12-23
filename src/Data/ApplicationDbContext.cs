@@ -164,6 +164,49 @@ namespace NodeGuard.Data
             modelBuilder.Entity<ChannelFeeState>()
                 .HasIndex(x => new { x.ChannelId, x.ManagedNodePubKey }).IsUnique();
 
+            // One saved Spark identity per remote signer seed and Spark account.
+            modelBuilder.Entity<SparkSignerIdentity>()
+                .HasIndex(x => new { x.SeedFingerprint, x.Account }).IsUnique();
+
+            modelBuilder.Entity<ChannelOpenRecommendation>()
+                .HasOne(x => x.Node)
+                .WithMany(x => x.ChannelOpenRecommendations)
+                .HasForeignKey(x => x.NodeId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<ChannelOpenRecommendation>()
+                .HasOne(x => x.ChannelOperationRequest)
+                .WithMany()
+                .HasForeignKey(x => x.ChannelOperationRequestId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            // Keyed by peer rather than channel because non-strict forwarding splits one signal across
+            // a peer's channels. Past rows pile up as history, so the lookup index is not unique.
+            modelBuilder.Entity<ChannelOpenRecommendation>()
+                .HasIndex(x => new { x.NodeId, x.PeerPubKey });
+
+            // One Open recommendation per peer per node — the job upserts on this.
+            modelBuilder.Entity<ChannelOpenRecommendation>()
+                .HasIndex(x => new { x.NodeId, x.PeerPubKey }, "IX_ChannelOpenRecommendations_Open")
+                .IsUnique()
+                .HasFilter("\"Status\" = 0");
+
+            modelBuilder.Entity<ReservedChannelOpenPeer>()
+                .HasOne(x => x.Node)
+                .WithMany(x => x.ReservedChannelOpenPeers)
+                .HasForeignKey(x => x.NodeId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // Deleting the peer's node drops its reservations too, so none is left pointing nowhere.
+            modelBuilder.Entity<ReservedChannelOpenPeer>()
+                .HasOne(x => x.PeerNode)
+                .WithMany()
+                .HasForeignKey(x => x.PeerNodeId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<ReservedChannelOpenPeer>()
+                .HasIndex(x => new { x.NodeId, x.PeerNodeId }).IsUnique();
+
             // These default ON: existing rows must be backfilled true (the C# initializer
             // only affects new in-code instances, not the DB column default / migration backfill).
             modelBuilder.Entity<Channel>().Property(x => x.IsDynamicFeeEnabled).HasDefaultValue(false);
@@ -214,5 +257,11 @@ namespace NodeGuard.Data
         public DbSet<ChannelRoutingState> ChannelRoutingStates { get; set; }
 
         public DbSet<ChannelFeeState> ChannelFeeStates { get; set; }
+
+        public DbSet<SparkSignerIdentity> SparkSignerIdentities { get; set; }
+
+        public DbSet<ChannelOpenRecommendation> ChannelOpenRecommendations { get; set; }
+
+        public DbSet<ReservedChannelOpenPeer> ReservedChannelOpenPeers { get; set; }
     }
 }

@@ -349,7 +349,7 @@
                                     <Field>
                                         <Validation Validator="ValidateProviderWeights">
                                             <FieldLabel>Spark Weight</FieldLabel>
-                                            <FieldHelp>Weight for the node's Spark wallet (0-100). Skipped while it is unavailable; Spark Max Swaps in Flight limits its swaps</FieldHelp>
+                                            <FieldHelp>Weight for Spark provider (0-100, all weights must sum to 100). Not used while Spark is unavailable</FieldHelp>
                                             <NumericEdit TValue="int"
                                                          @bind-Value="@_selectedNodeForLiquidity.SparkSwapWeight"
                                                          Min="0"
@@ -374,7 +374,7 @@
                                         <Field>
                                             <Validation Validator="ValidateProviderWeights">
                                                 <FieldLabel>Spark Wallet</FieldLabel>
-                                                <FieldHelp>The Spark wallet this node's Spark swaps pass through (Wallets page)</FieldHelp>
+                                                <FieldHelp>Spark wallet used for this node's Spark swaps (created on the Wallets page)</FieldHelp>
                                                 <SelectList TItem="SparkWalletEntry"
                                                             TValue="int"
                                                             Data="@_sparkWallets"
@@ -395,8 +395,8 @@
                                     <Field>
                                         <FieldLabel>Spark Payment Timeout</FieldLabel>
                                         <FieldHelp>
-                                            How long LND keeps trying routes for this node's Spark swap payments, in minutes
-                                            (1-@SparkSettings.MaxPaymentTimeoutMinutes; empty: @SparkSettings.PaymentTimeoutMinutes, SPARK_PAYMENT_TIMEOUT_MINUTES)
+                                            Minutes LND keeps retrying this node's Spark swap payments (1-@SparkSettings.MaxPaymentTimeoutMinutes).
+                                            Leave empty to use the default of @SparkSettings.PaymentTimeoutMinutes (SPARK_PAYMENT_TIMEOUT_MINUTES)
                                         </FieldHelp>
                                         <NumericEdit TValue="int?" @bind-Value="_selectedNodeForLiquidity.SparkPaymentTimeoutMinutes"
                                                      Min="1" Max="@SparkSettings.MaxPaymentTimeoutMinutes"
@@ -453,7 +453,7 @@
                             <Column>
                                 <Field>
                                         <FieldLabel>Loop Max Swaps in Flight</FieldLabel>
-                                        <FieldHelp>Concurrent Loop swaps (0-100), to limit HTLC locking. An auto-liquidity run starts as many as there are free</FieldHelp>
+                                        <FieldHelp>Maximum concurrent Loop swaps (0-100), to limit HTLC locking. Each auto-liquidity run starts swaps until this limit is reached</FieldHelp>
                                         <NumericEdit TValue="int" @bind-Value="_selectedNodeForLiquidity.LoopMaxSwapsInFlight" Min="0" Max="100">
                                             <Feedback>
                                                 <ValidationError>Must be between 0 and 100</ValidationError>
@@ -464,7 +464,7 @@
                             <Column>
                                 <Field>
                                         <FieldLabel>Loop Max Swap Routing Fee</FieldLabel>
-                                        <FieldHelp>Maximum routing fee of each Loop swap, as a percentage</FieldHelp>
+                                        <FieldHelp>Maximum routing fee per Loop swap, as a percentage</FieldHelp>
                                         <NumericPicker TValue="decimal"
                                                        @bind-Value="@_loopMaxRoutingFeePercent"
                                                        CurrencySymbolPlacement="CurrencySymbolPlacement.Suffix"
@@ -524,7 +524,7 @@
                             <Column>
                                 <Field>
                                         <FieldLabel>40swap Max Swaps in Flight</FieldLabel>
-                                        <FieldHelp>Concurrent 40swap swaps (0-100), to limit HTLC locking. An auto-liquidity run starts as many as there are free</FieldHelp>
+                                        <FieldHelp>Maximum concurrent 40swap swaps (0-100), to limit HTLC locking. Each auto-liquidity run starts swaps until this limit is reached</FieldHelp>
                                         <NumericEdit TValue="int" @bind-Value="_selectedNodeForLiquidity.FortySwapMaxSwapsInFlight" Min="0" Max="100">
                                             <Feedback>
                                                 <ValidationError>Must be between 0 and 100</ValidationError>
@@ -535,7 +535,7 @@
                             <Column>
                                 <Field>
                                         <FieldLabel>40swap Max Swap Routing Fee</FieldLabel>
-                                        <FieldHelp>Maximum routing fee of each 40swap swap, as a percentage</FieldHelp>
+                                        <FieldHelp>Maximum routing fee per 40swap swap, as a percentage</FieldHelp>
                                         <NumericPicker TValue="decimal"
                                                        @bind-Value="@_fortySwapMaxRoutingFeePercent"
                                                        CurrencySymbolPlacement="CurrencySymbolPlacement.Suffix"
@@ -558,7 +558,7 @@
                                 <Field>
                                     <Validation Validator="@(e => ValidateSwapSize(e, SparkMinSwapBtc, SparkMaxSwapBtc, SparkLowestMinSwapBtc, isMin: true))">
                                         <FieldLabel>Spark Min Swap Size</FieldLabel>
-                                        <FieldHelp>Minimum amount for each Spark swap (≥ @SparkLowestMinSwapBtc BTC; empty: @SatsToBtc(SparkSettings.SwapMinSats) BTC, SPARK_SWAP_MIN_SATS)</FieldHelp>
+                                        <FieldHelp>Minimum amount for each Spark swap (≥ @SparkLowestMinSwapBtc BTC). Leave empty to use the default of @SatsToBtc(SparkSettings.SwapMinSats) BTC (SPARK_SWAP_MIN_SATS)</FieldHelp>
                                         <NumericPicker TValue="decimal?"
                                                        @bind-Value="@_sparkMinSwapBtc"
                                                        CurrencySymbolPlacement="CurrencySymbolPlacement.Suffix"
@@ -578,7 +578,7 @@
                                 <Field>
                                     <Validation Validator="@(e => ValidateSwapSize(e, SparkMinSwapBtc, SparkMaxSwapBtc, SparkLowestMinSwapBtc, isMin: false))">
                                         <FieldLabel>Spark Max Swap Size</FieldLabel>
-                                        <FieldHelp>Maximum amount for each Spark swap (≤ @Constants.MAXIMUM_SWAP_OUT_SIZE_BTC BTC; empty: @SatsToBtc(SparkSettings.SwapMaxSats) BTC, SPARK_SWAP_MAX_SATS). A Spark swap also fits its wallet's max balance</FieldHelp>
+                                        <FieldHelp>Maximum amount for each Spark swap (≤ @Constants.MAXIMUM_SWAP_OUT_SIZE_BTC BTC). Leave empty to use the default of @SatsToBtc(SparkSettings.SwapMaxSats) BTC (SPARK_SWAP_MAX_SATS). Swaps are also limited by the Spark wallet's max balance</FieldHelp>
                                         <NumericPicker TValue="decimal?"
                                                        @bind-Value="@_sparkMaxSwapBtc"
                                                        CurrencySymbolPlacement="CurrencySymbolPlacement.Suffix"
@@ -597,7 +597,7 @@
                             <Column>
                                 <Field>
                                         <FieldLabel>Spark Max Swaps in Flight</FieldLabel>
-                                        <FieldHelp>Spark swaps being paid at once (0-100; 0 still lets one manual swap through). Once paid, a swap waits in the Spark wallet and no longer counts. An auto-liquidity run starts as many as there are free</FieldHelp>
+                                        <FieldHelp>Maximum Spark swaps being paid at the same time (0-100). A swap stops counting once it is paid and waiting in the Spark wallet. With 0, one manual swap is still allowed. Each auto-liquidity run starts swaps until this limit is reached</FieldHelp>
                                         <NumericEdit TValue="int" @bind-Value="_selectedNodeForLiquidity.SparkMaxSwapsInFlight" Min="0" Max="100">
                                             <Feedback>
                                                 <ValidationError>Must be between 0 and 100</ValidationError>
@@ -608,7 +608,7 @@
                             <Column>
                                 <Field>
                                         <FieldLabel>Spark Max Swap Routing Fee</FieldLabel>
-                                        <FieldHelp>Maximum routing fee of each Spark swap, as a percentage; it includes Spark's own 0.15%, charged on the Lightning route</FieldHelp>
+                                        <FieldHelp>Maximum routing fee per Spark swap, as a percentage. Includes Spark's 0.15% fee, which is charged on the Lightning route</FieldHelp>
                                         <NumericPicker TValue="decimal"
                                                        @bind-Value="@_sparkMaxRoutingFeePercent"
                                                        CurrencySymbolPlacement="CurrencySymbolPlacement.Suffix"
@@ -676,13 +676,13 @@
 
                     <Alert Color="Color.Info" Visible="true">
                         <AlertDescription>
-                            These settings configure the heuristic routing engine. The engine can automatically adjust channel fees and initiate circular rebalances to steer channels toward their target ratio. The engine is disabled by default and must be enabled for each node individually.
+                            The routing engine adjusts channel fees and runs circular rebalances to keep channels close to their target ratio. It is disabled by default and has to be enabled on each node.
                         </AlertDescription>
                     </Alert>
 
                     <Field>
                         <FieldLabel>Dynamic Fee Management</FieldLabel>
-                        <FieldHelp>Let the engine adjust this node's outbound/inbound channel fees toward each channel's target ratio</FieldHelp>
+                        <FieldHelp>Adjusts this node's outbound and inbound channel fees to move each channel toward its target ratio</FieldHelp>
                         <Check TValue="bool" Checked="@_selectedNodeForLiquidity.DynamicFeeManagementEnabled"
                                CheckedChanged="@((value) => _selectedNodeForLiquidity.DynamicFeeManagementEnabled = value)">
                             Enable dynamic fee management
@@ -693,7 +693,7 @@
                     {
                         <Field>
                             <FieldLabel>Positive Inbound Fees</FieldLabel>
-                            <FieldHelp>Allow the engine to set positive inbound fees (surcharges) to repel entry on over-local channels, not just negative discounts</FieldHelp>
+                            <FieldHelp>Also allows positive inbound fees (surcharges) on channels with too much local balance. When off, only discounts are used</FieldHelp>
                             <Check TValue="bool" Checked="@_selectedNodeForLiquidity.AllowPositiveInboundFees"
                                    CheckedChanged="@((value) => _selectedNodeForLiquidity.AllowPositiveInboundFees = value)">
                                 Allow positive inbound fees
@@ -703,7 +703,7 @@
 
                     <Field>
                         <FieldLabel>Automated Rebalancing</FieldLabel>
-                        <FieldHelp>Let the engine initiate circular rebalances to steer channels toward their target ratio, within the budget below</FieldHelp>
+                        <FieldHelp>Runs circular rebalances to move channels toward their target ratio, within the budget below</FieldHelp>
                         <Check TValue="bool" Checked="@_selectedNodeForLiquidity.AutoRebalanceEnabled"
                                CheckedChanged="@((value) => _selectedNodeForLiquidity.AutoRebalanceEnabled = value)">
                             Enable automated rebalancing
@@ -718,7 +718,7 @@
                                 <Field>
                                     <Validation Validator="ValidateRebalanceBudget">
                                         <FieldLabel>Rebalance Fee Budget (sats)</FieldLabel>
-                                        <FieldHelp>Max sats spendable on rebalance fees per refresh period. Required: the rebalancer skips a node with no budget.</FieldHelp>
+                                        <FieldHelp>Maximum sats to spend on rebalance fees per refresh period. Required, a node without a budget is not rebalanced.</FieldHelp>
                                         <NumericPicker TValue="long"
                                                        @bind-Value="@_rebalanceBudgetSats"
                                                        Decimals="0"
@@ -726,7 +726,7 @@
                                                        Min="0"
                                                        MinMaxLimitsOverride="NumericMinMaxLimitsOverride.Floor">
                                             <Feedback>
-                                                <ValidationError>Set a budget above 0, or the rebalancer will skip this node</ValidationError>
+                                                <ValidationError>Budget must be above 0</ValidationError>
                                             </Feedback>
                                         </NumericPicker>
                                     </Validation>
@@ -749,7 +749,7 @@
                             <Column>
                                 <Field>
                                     <FieldLabel>Max Rebalances In Flight</FieldLabel>
-                                    <FieldHelp>Maximum concurrent (Pending/InFlight) rebalances for this node. 0 = unset.</FieldHelp>
+                                    <FieldHelp>Maximum concurrent rebalances for this node (pending or in flight). 0 = unset.</FieldHelp>
                                     <NumericPicker TValue="int"
                                                    @bind-Value="@_maxRebalancesInFlight"
                                                    Decimals="0"
@@ -761,7 +761,7 @@
                             <Column>
                                 <Field>
                                     <FieldLabel>Max Cost-to-Earn Ratio</FieldLabel>
-                                    <FieldHelp>Profitability gate: spend at most this fraction of a channel's earn rate on rebalancing it (e.g. 0.5 = 50%). 0 = unset.</FieldHelp>
+                                    <FieldHelp>Maximum fraction of a channel's earn rate to spend on rebalancing it (e.g. 0.5 = 50%). 0 = unset.</FieldHelp>
                                     <NumericPicker TValue="double"
                                                    @bind-Value="@_maxRebalanceCostToEarnRatio"
                                                    Decimals="2"
@@ -773,11 +773,224 @@
                         </Row>
                     }
 
-                    @if (_selectedNodeForLiquidity.DynamicFeeManagementEnabled || _selectedNodeForLiquidity.AutoRebalanceEnabled)
+                    <Divider Text="Automatic Channel Opening" TextAlignment="TextAlignment.Start" Type="DividerType.Dashed" />
+
+                    <Alert Color="Color.Info" Visible="true">
+                        <AlertDescription>
+                            Recommends a fixed-size channel to peers that earned this node routing fees in the last @Constants.AUTO_CHANNEL_OPEN_LOOKBACK_DAYS days and that it can no longer forward to for lack of outbound liquidity. Recommendations are reviewed and promoted on the Routing Management page.
+                        </AlertDescription>
+                    </Alert>
+
+                    @if (!Constants.AUTO_CHANNEL_OPEN_ENABLED)
+                    {
+                        <Alert Color="Color.Warning" Visible="true">
+                            <AlertDescription>
+                                Automatic channel opening is <strong>disabled</strong> globally. These settings are saved but have no
+                                effect until <code>AUTO_CHANNEL_OPEN_ENABLED</code> is set on the server.
+                            </AlertDescription>
+                        </Alert>
+                    }
+
+                    <Field>
+                        <FieldLabel>Automatic Channel Opening</FieldLabel>
+                        <FieldHelp>Recommends new channels to peers this node cannot forward to for lack of outbound liquidity</FieldHelp>
+                        <Check TValue="bool" Checked="@_selectedNodeForLiquidity.AutoChannelOpenEnabled"
+                               CheckedChanged="@((value) => _selectedNodeForLiquidity.AutoChannelOpenEnabled = value)">
+                            Enable automatic channel opening
+                        </Check>
+                    </Field>
+
+                    @if (_selectedNodeForLiquidity.AutoChannelOpenEnabled)
+                    {
+                        <Row>
+                            <Column>
+                                <Field>
+                                    <FieldLabel>Mode</FieldLabel>
+                                    <FieldHelp>Recommendation: channels wait for manual review. Auto: the channel request is also created.</FieldHelp>
+                                    <Select TValue="AutoChannelOpenMode"
+                                            SelectedValue="@_selectedNodeForLiquidity.AutoChannelOpenMode"
+                                            SelectedValueChanged="@((value) => _selectedNodeForLiquidity.AutoChannelOpenMode = value)">
+                                        <SelectItem TValue="AutoChannelOpenMode" Value="@AutoChannelOpenMode.Recommendation">Recommendation</SelectItem>
+                                        <SelectItem TValue="AutoChannelOpenMode" Value="@AutoChannelOpenMode.Auto">Auto</SelectItem>
+                                    </Select>
+                                </Field>
+                            </Column>
+                            <Column>
+                                <Field>
+                                    <Validation Validator="ValidateChannelOpenWallet">
+                                        <FieldLabel>Channel Open Funding Wallet</FieldLabel>
+                                        <FieldHelp>Wallet used to fund the new channels. Required.</FieldHelp>
+                                        <SelectList TItem="Wallet"
+                                                    TValue="int"
+                                                    Data="@_availableWallets"
+                                                    SelectedValue="_selectedNodeForLiquidity.AutoChannelOpenWalletId ?? 0"
+                                                    TextField="@((item) => item.Name)"
+                                                    ValueField="@((item) => item.Id)"
+                                                    SelectedValueChanged="@OnSelectedAutoChannelOpenWalletChanged"
+                                                    DefaultItemText="Choose the funding wallet">
+                                            <Feedback>
+                                                <ValidationError>A funding wallet must be selected</ValidationError>
+                                            </Feedback>
+                                        </SelectList>
+                                    </Validation>
+                                </Field>
+                            </Column>
+                        </Row>
+
+                        @if (_selectedNodeForLiquidity.AutoChannelOpenMode == AutoChannelOpenMode.Auto)
+                        {
+                            <Alert Color="Color.Warning" Visible="true">
+                                <AlertDescription>
+                                    In <strong>Auto</strong> mode recommendations become channel requests without review.
+                                    With a cold wallet the request still needs approval and signing on the Channel Requests
+                                    page. With a hot wallet the channel is opened automatically. If automatic liquidity
+                                    management would swap the new channel's funds back out, it is not promoted and stays
+                                    as a recommendation on the Routing Management page.
+                                </AlertDescription>
+                            </Alert>
+                        }
+
+                        <Row>
+                            <Column>
+                                <Field>
+                                    <Validation Validator="ValidateChannelOpenBudget">
+                                        <FieldLabel>Channel Open Budget (sats)</FieldLabel>
+                                        <FieldHelp>Maximum sats to commit to new channels per refresh period. Required. Channel opens created manually also count against it.</FieldHelp>
+                                        <NumericPicker TValue="long"
+                                                       @bind-Value="@_channelOpenBudgetSats"
+                                                       Decimals="0"
+                                                       Step="100000"
+                                                       Min="0"
+                                                       MinMaxLimitsOverride="NumericMinMaxLimitsOverride.Floor">
+                                            <Feedback>
+                                                <ValidationError>Budget must be above 0</ValidationError>
+                                            </Feedback>
+                                        </NumericPicker>
+                                    </Validation>
+                                </Field>
+                            </Column>
+                            <Column>
+                                <Field>
+                                    <FieldLabel>Budget Refresh Interval (days)</FieldLabel>
+                                    <FieldHelp>Period after which the channel open budget resets. 0 = default (@(Constants.AUTO_CHANNEL_OPEN_DEFAULT_BUDGET_REFRESH_HOURS / 24) days).</FieldHelp>
+                                    <NumericPicker TValue="int"
+                                                   @bind-Value="@_channelOpenBudgetRefreshDays"
+                                                   Decimals="0"
+                                                   Step="1"
+                                                   Min="0"
+                                                   MinMaxLimitsOverride="NumericMinMaxLimitsOverride.Floor" />
+                                </Field>
+                            </Column>
+                        </Row>
+                        <Field>
+                            <Validation Validator="ValidateChannelOpenSize">
+                                <FieldLabel>Channel Size (sats)</FieldLabel>
+                                <FieldHelp>Capacity of every recommended channel. Required. If it does not fit in the wallet or the remaining budget, the peer is skipped (the channel is not made smaller).</FieldHelp>
+                                <NumericPicker TValue="long"
+                                               @bind-Value="@_channelOpenSizeSats"
+                                               Decimals="0"
+                                               Step="100000"
+                                               Min="0"
+                                               MinMaxLimitsOverride="NumericMinMaxLimitsOverride.Floor">
+                                    <Feedback>
+                                        <ValidationError />
+                                    </Feedback>
+                                </NumericPicker>
+                            </Validation>
+                        </Field>
+
+                        <Field>
+                            <FieldLabel>Reserved Peers</FieldLabel>
+                            <FieldHelp>
+                                Registered nodes with their own share of the budget. They skip the earning evidence: a reserved peer gets a channel
+                                whenever its usable outbound is below @Constants.AUTO_CHANNEL_OPEN_LOW_OUTBOUND_PCT%, or we have no channel with it yet.
+                                Other peers can't spend a reserved share. A reserved peer spends its own share first, then the rest of the budget.
+                                The fee rate and base fee are what its channel opens at when we have no channel with it to copy a fee from.
+                                A swap provider this node swaps out through gets no channel, reserved or not.
+                            </FieldHelp>
+                            @foreach (var peer in _reservedPeers)
+                            {
+                                <Row @key="peer">
+                                    <Column ColumnSize="ColumnSize.Is4">
+                                        <Autocomplete TItem="Node"
+                                                      TValue="int"
+                                                      Data="@_reservablePeers"
+                                                      TextField="@(item => string.IsNullOrWhiteSpace(item.Name) ? item.PubKey : $"{item.Name} ({StringHelper.TruncateTail(item.PubKey, 12)})")"
+                                                      ValueField="@(item => item.Id)"
+                                                      @bind-SelectedValue="@peer.PeerNodeId"
+                                                      Placeholder="Search by name or pubkey"
+                                                      FreeTyping="false"
+                                                      MinLength="0"
+                                                      CustomFilter="@ReservablePeerFilter" />
+                                    </Column>
+                                    <Column ColumnSize="ColumnSize.Is2">
+                                        <Addons>
+                                            <Addon AddonType="AddonType.Body">
+                                                <NumericPicker TValue="int"
+                                                               @bind-Value="@peer.BudgetPct"
+                                                               Decimals="0"
+                                                               Step="1"
+                                                               Min="1"
+                                                               Max="100"
+                                                               MinMaxLimitsOverride="NumericMinMaxLimitsOverride.Floor" />
+                                            </Addon>
+                                            <Addon AddonType="AddonType.End">
+                                                <AddonLabel>%</AddonLabel>
+                                            </Addon>
+                                        </Addons>
+                                    </Column>
+                                    <Column ColumnSize="ColumnSize.Is2">
+                                        <Addons>
+                                            <Addon AddonType="AddonType.Body">
+                                                <NumericPicker TValue="long?"
+                                                               @bind-Value="@peer.FeeRatePpm"
+                                                               Decimals="0"
+                                                               Min="0"
+                                                               Placeholder="Fee rate" />
+                                            </Addon>
+                                            <Addon AddonType="AddonType.End">
+                                                <AddonLabel>ppm</AddonLabel>
+                                            </Addon>
+                                        </Addons>
+                                    </Column>
+                                    <Column ColumnSize="ColumnSize.Is3">
+                                        <Addons>
+                                            <Addon AddonType="AddonType.Body">
+                                                <NumericPicker TValue="long?"
+                                                               @bind-Value="@peer.BaseFeeMsat"
+                                                               Decimals="0"
+                                                               Min="0"
+                                                               Placeholder="Base fee" />
+                                            </Addon>
+                                            <Addon AddonType="AddonType.End">
+                                                <AddonLabel>msat</AddonLabel>
+                                            </Addon>
+                                        </Addons>
+                                    </Column>
+                                    <Column ColumnSize="ColumnSize.Is1">
+                                        <Button Color="Color.Danger" Outline Clicked="@(() => _reservedPeers.Remove(peer))" title="Remove">
+                                            <Icon Name="IconName.Delete" />
+                                        </Button>
+                                    </Column>
+                                </Row>
+                            }
+                            <Button Color="Color.Secondary" Outline Size="Size.Small" Clicked="@AddReservedPeer">
+                                <Icon Name="IconName.Add" /> Add reserved peer
+                            </Button>
+                            @if (_reservedPeers.Count > 0)
+                            {
+                                <FieldHelp>
+                                    Reserved: @(_reservedPeers.Sum(x => x.BudgetPct))% of the budget. Left for other peers: @(Math.Max(0, 100 - _reservedPeers.Sum(x => x.BudgetPct)))%.
+                                </FieldHelp>
+                            }
+                        </Field>
+                    }
+
+                    @if (_selectedNodeForLiquidity.DynamicFeeManagementEnabled || _selectedNodeForLiquidity.AutoRebalanceEnabled || _selectedNodeForLiquidity.AutoChannelOpenEnabled)
                     {
                         <Field>
                             <FieldLabel>Dry Run</FieldLabel>
-                            <FieldHelp>When on, the engine logs the fee/rebalance actions it would take for this node without calling LND. Turn off to let this node act for real — flip nodes live one at a time.</FieldHelp>
+                            <FieldHelp>When on, the engine only logs the fee changes, rebalances and channel opens it would do for this node. Channel open recommendations are still created, but never promoted. Turn it off to apply the changes for real, preferably one node at a time.</FieldHelp>
                             <Check TValue="bool" Checked="@_selectedNodeForLiquidity.RoutingEngineDryRun"
                                    CheckedChanged="@((value) => _selectedNodeForLiquidity.RoutingEngineDryRun = value)">
                                 Dry run (log only, no LND writes)
@@ -788,8 +1001,8 @@
                         {
                             <Alert Color="Color.Warning" Visible="true">
                                 <AlertDescription>
-                                    Dry run is <strong>off</strong> for this node — once the engine is live, it will
-                                    perform real fee changes and/or rebalances on LND.
+                                    Dry run is <strong>off</strong> for this node. When the engine runs, it will make real
+                                    fee changes, rebalances and channel open promotions.
                                 </AlertDescription>
                             </Alert>
                         }
@@ -815,6 +1028,7 @@
 @inject SparkSettings SparkSettings
 @inject ISparkWalletService SparkWallet
 @inject ISwapOutRepository SwapOutRepository
+@inject IReservedChannelOpenPeerRepository ReservedChannelOpenPeerRepository
 @implements IDisposable
 @code {
     private List<Node>? _nodes;
@@ -877,6 +1091,15 @@
     private int _rebalanceBudgetRefreshDays;
     private int _maxRebalancesInFlight;
     private double _maxRebalanceCostToEarnRatio;
+
+    // Auto-channel-open edit fields (entity properties are nullable; 0 = unset)
+    private long _channelOpenBudgetSats;
+    private int _channelOpenBudgetRefreshDays;
+    private long _channelOpenSizeSats;
+
+    // Edited in place and saved as a whole with the modal; the rows are never tracked entities.
+    private List<ReservedChannelOpenPeer> _reservedPeers = new();
+    private List<Node> _reservablePeers = new();
 
     public abstract class NodesColumnName
     {
@@ -1257,6 +1480,21 @@
         _maxRebalancesInFlight = node.MaxRebalancesInFlight ?? 0;
         _maxRebalanceCostToEarnRatio = node.MaxRebalanceCostToEarnRatio ?? 0;
 
+        // Auto channel open (nullable → 0 when unset)
+        _channelOpenBudgetSats = node.AutoChannelOpenBudgetSats ?? 0;
+        _channelOpenBudgetRefreshDays = node.AutoChannelOpenBudgetRefreshInterval?.Days ?? 0;
+        _channelOpenSizeSats = node.AutoChannelOpenSizeSats ?? 0;
+        var reservedPeers = await ReservedChannelOpenPeerRepository.GetByNode(node.Id);
+        var reservablePeers = await NodeRepository.GetAllForSelection();
+        // Set together, options first: a row rendered before its peer is among the options
+        // has its peer cleared by the Autocomplete.
+        _reservablePeers = reservablePeers
+            .Where(x => x.Id != node.Id)
+            .ToList();
+        _reservedPeers = reservedPeers
+            .Select(x => new ReservedChannelOpenPeer { PeerNodeId = x.PeerNodeId, BudgetPct = x.BudgetPct, FeeRatePpm = x.FeeRatePpm, BaseFeeMsat = x.BaseFeeMsat })
+            .ToList();
+
         if (_nodeLiquidityModal != null) await _nodeLiquidityModal.Show();
     }
 
@@ -1281,7 +1519,13 @@
             if (_selectedNodeForLiquidity.SparkWalletId != _sparkWalletIdBeforeEdit &&
                 (await SwapOutRepository.GetInFlightSwapsByNode(_selectedNodeForLiquidity.Id)).Any(s => s.Provider == SwapProvider.Spark))
             {
-                ToastService.ShowError("The node has a Spark swap in flight: change its Spark wallet once the swap finishes");
+                ToastService.ShowError("This node has a Spark swap in flight. Wait for it to finish before changing the Spark wallet");
+                return;
+            }
+
+            if (ValidationHelper.ValidateReservedChannelOpenPeers(_reservedPeers, _selectedNodeForLiquidity.Id) is { } reservedPeersError)
+            {
+                ToastService.ShowError(reservedPeersError);
                 return;
             }
 
@@ -1312,7 +1556,20 @@
             _selectedNodeForLiquidity.MaxRebalancesInFlight = _maxRebalancesInFlight > 0 ? _maxRebalancesInFlight : null;
             _selectedNodeForLiquidity.MaxRebalanceCostToEarnRatio = _maxRebalanceCostToEarnRatio > 0 ? _maxRebalanceCostToEarnRatio : null;
 
+            // Auto channel open: 0 maps back to null (unset)
+            _selectedNodeForLiquidity.AutoChannelOpenBudgetSats = _channelOpenBudgetSats > 0 ? _channelOpenBudgetSats : null;
+            _selectedNodeForLiquidity.AutoChannelOpenBudgetRefreshInterval = _channelOpenBudgetRefreshDays > 0 ? TimeSpan.FromDays(_channelOpenBudgetRefreshDays) : null;
+            _selectedNodeForLiquidity.AutoChannelOpenSizeSats = _channelOpenSizeSats > 0 ? _channelOpenSizeSats : null;
+
             _selectedNodeForLiquidity.UpdateDatetime = DateTimeOffset.Now;
+            // Saved first: if it fails nothing is saved, and the edits stay on screen for another Save.
+            var (reservedPeersSaved, _) = await ReservedChannelOpenPeerRepository.ReplaceForNode(_selectedNodeForLiquidity.Id, _reservedPeers);
+            if (!reservedPeersSaved)
+            {
+                ToastService.ShowError("Could not save the reserved peers");
+                return;
+            }
+
             var updateResult = NodeRepository.Update(_selectedNodeForLiquidity);
             
             if (!updateResult.Item1)
@@ -1345,6 +1602,24 @@
         if (_selectedNodeForLiquidity != null)
         {
             _selectedNodeForLiquidity.FundsDestinationWalletId = walletId;
+        }
+    }
+
+    private void AddReservedPeer() => _reservedPeers.Add(new ReservedChannelOpenPeer { BudgetPct = 10 });
+
+    // On the whole pubkey, which the label truncates.
+    private static bool ReservablePeerFilter(Node node, string search)
+        => string.IsNullOrWhiteSpace(search)
+           || (node.Name?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)
+           || node.PubKey.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private void OnSelectedAutoChannelOpenWalletChanged(int walletId)
+    {
+        if (_selectedNodeForLiquidity != null)
+        {
+            // The default item carries 0, which is not a wallet — keep the column null so the job
+            // reports "no wallet set" instead of chasing a missing FK.
+            _selectedNodeForLiquidity.AutoChannelOpenWalletId = walletId > 0 ? walletId : null;
         }
     }
 
@@ -1437,7 +1712,51 @@
         if (arg.Value is not long budget || budget <= 0)
         {
             arg.Status = ValidationStatus.Error;
-            arg.ErrorText = "Automated rebalancing needs a fee budget above 0; the rebalancer skips nodes without one.";
+            arg.ErrorText = "Automated rebalancing requires a fee budget above 0";
+        }
+    }
+
+    // AutoChannelOpenJob returns early for a node with no funding wallet and for one with no budget,
+    // both only to the log, so the gate and either omission cannot be saved together.
+    private void ValidateChannelOpenWallet(ValidatorEventArgs arg)
+    {
+        arg.Status = ValidationStatus.Success;
+
+        if (_selectedNodeForLiquidity?.AutoChannelOpenEnabled != true) return;
+
+        // Prefer the control's own value: validation can run before the bound property is set.
+        var walletId = arg.Value as int? ?? _selectedNodeForLiquidity.AutoChannelOpenWalletId ?? 0;
+        if (walletId <= 0)
+        {
+            arg.Status = ValidationStatus.Error;
+            arg.ErrorText = "Automatic channel opening requires a funding wallet";
+        }
+    }
+
+    private void ValidateChannelOpenBudget(ValidatorEventArgs arg)
+    {
+        arg.Status = ValidationStatus.Success;
+
+        if (_selectedNodeForLiquidity?.AutoChannelOpenEnabled != true) return;
+
+        if (arg.Value is not long budget || budget <= 0)
+        {
+            arg.Status = ValidationStatus.Error;
+            arg.ErrorText = "Automatic channel opening requires a budget above 0";
+        }
+    }
+
+    private void ValidateChannelOpenSize(ValidatorEventArgs arg)
+    {
+        arg.Status = ValidationStatus.Success;
+
+        if (_selectedNodeForLiquidity?.AutoChannelOpenEnabled != true) return;
+
+        var size = arg.Value as long? ?? _channelOpenSizeSats;
+        if (size < Constants.MINIMUM_CHANNEL_CAPACITY_SATS)
+        {
+            arg.Status = ValidationStatus.Error;
+            arg.ErrorText = $"Automatic channel opening requires a channel size of at least {Constants.MINIMUM_CHANNEL_CAPACITY_SATS} sats";
         }
     }
 }

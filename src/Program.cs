@@ -130,7 +130,10 @@ namespace NodeGuard
             builder.Services.AddTransient<IAuditLogRepository, AuditLogRepository>();
             builder.Services.AddTransient<IForwardingHtlcEventRepository, ForwardingHtlcEventRepository>();
             builder.Services.AddTransient<IChannelRoutingStateRepository, ChannelRoutingStateRepository>();
+            builder.Services.AddTransient<IChannelOpenRecommendationRepository, ChannelOpenRecommendationRepository>();
+            builder.Services.AddTransient<IReservedChannelOpenPeerRepository, ReservedChannelOpenPeerRepository>();
             builder.Services.AddTransient<IChannelFeeStateRepository, ChannelFeeStateRepository>();
+            builder.Services.AddTransient<ISparkSignerIdentityRepository, SparkSignerIdentityRepository>();
             builder.Services.AddTransient<ICoinSelectionService, CoinSelectionService>();
             builder.Services.AddTransient<IPriceConversionService, PriceConversionService>();
             builder.Services.AddTransient<IHtlcMonitoringScheduler, HtlcMonitoringScheduler>();
@@ -147,6 +150,8 @@ namespace NodeGuard
             builder.Services.AddTransient<ClipboardService>();
             builder.Services.AddTransient<ILocalStorageService, LocalStorageService>();
             builder.Services.AddTransient<ILightningService, LightningService>();
+            builder.Services.AddTransient<IChannelOpenPromotionService, ChannelOpenPromotionService>();
+            builder.Services.AddTransient<ISwapOutWarningService, SwapOutWarningService>();
             builder.Services.AddTransient<IBitcoinService, BitcoinService>();
             builder.Services.AddTransient<IWithdrawalRequestService, WithdrawalRequestService>();
             builder.Services.AddTransient<NotificationService, NotificationService>();
@@ -159,8 +164,10 @@ namespace NodeGuard
             builder.Services.AddSingleton(sparkSettings);
             builder.Services.TryAddSingleton(TimeProvider.System);
             builder.Services.AddTransient<ISparkSeedProtector, SparkSeedProtector>();
+            builder.Services.AddSingleton<ISparkSignerIdentityPin, SparkSignerIdentityPin>();
             builder.Services.AddTransient<ISparkSignerProvider>(sp => new SparkSignerProvider(sparkSettings,
                 sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<ISparkSeedProtector>(),
+                sp.GetRequiredService<ISparkSignerIdentityPin>(),
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(SparkSignerProvider)),
                 () => new ImmutableCredentials(Constants.AWS_ACCESS_KEY_ID, Constants.AWS_SECRET_ACCESS_KEY, null),
                 Constants.AWS_REGION));
@@ -168,6 +175,9 @@ namespace NodeGuard
             builder.Services.AddTransient<ISparkSwapService, SparkSwapService>();
             builder.Services.AddSingleton<ISparkGuardrails, SparkGuardrails>();
             builder.Services.AddHostedService<SparkStartupService>();
+            builder.Services.AddSingleton<IWalletEventHub, WalletEventHub>();
+            builder.Services.AddTransient<IWithdrawalEventPublisher, WithdrawalEventPublisher>();
+            builder.Services.AddSingleton<IWithdrawalInterceptorGate, WithdrawalInterceptorGate>();
             builder.Services.AddTransient<IRebalanceService, RebalanceService>();
             builder.Services.AddTransient<IRoutingEngineSnapshotService, RoutingEngineSnapshotService>();
             builder.Services.AddScoped<IAuditService, AuditService>();
@@ -210,6 +220,11 @@ namespace NodeGuard
             });
             builder.WebHost.ConfigureKestrel(options =>
             {
+                // SubscribeWalletEvents keeps a call open with nothing to send for long stretches: ping the client so
+                // proxies and load balancers do not drop the idle connection, and dead clients are noticed.
+                options.Limits.Http2.KeepAlivePingDelay = TimeSpan.FromSeconds(30);
+                options.Limits.Http2.KeepAlivePingTimeout = TimeSpan.FromSeconds(20);
+
                 // Setup a HTTP/2 endpoint without TLS.
                 options.ListenAnyIP(50051, o => o.Protocols =
                     HttpProtocols.Http2);
@@ -363,6 +378,23 @@ namespace NodeGuard
                     // fee control law always acts on freshly-written routing state.
                     else
                         opts.StartAt(DateBuilder.FutureDate(Constants.ROUTING_ENGINE_ACTUATOR_OFFSET_MINUTES, IntervalUnit.Minute));
+                });
+
+                //Auto Channel Open Job (demand-driven capacity, own cadence)
+                q.AddJob<AutoChannelOpenJob>(opts =>
+                {
+                    opts.DisallowConcurrentExecution();
+                    opts.WithIdentity(nameof(AutoChannelOpenJob));
+                });
+
+                q.AddTrigger(opts =>
+                {
+                    // No offset: unlike the fee and rebalance actuators this job reads HTLC events and
+                    // live LND state, never the routing state TargetRatioReevaluationJob writes.
+                    opts.ForJob(nameof(AutoChannelOpenJob))
+                        .WithIdentity($"{nameof(AutoChannelOpenJob)}Trigger")
+                        .StartNow()
+                        .WithSimpleSchedule(sb => ScheduleRoutingJob(sb, Constants.AUTO_CHANNEL_OPEN_JOB_INTERVAL_MINUTES));
                 });
 
                 //Monitor Withdrawals Job

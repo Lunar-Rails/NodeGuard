@@ -118,6 +118,8 @@ public class WithdrawalRbfBumpE2ETests : E2ETestBase
         statuses[bump.RequestId].TxId.Should().Be(bump.Txid);
         statuses[withdrawal.RequestId].Status.Should().Be(WITHDRAWAL_REQUEST_STATUS.WithdrawalPendingConfirmation,
             "only a confirmation changes an RBF chain: the original could still be mined instead");
+        statuses[bump.RequestId].BumpingRequestId.Should().Be(withdrawal.RequestId, "the replacement says which request it replaces");
+        statuses[withdrawal.RequestId].HasBumpingRequestId.Should().BeFalse("the original replaces nothing");
 
         // 4. Guards: a bumped request cannot be bumped again, a bump must raise the fee rate, and an unknown txid is not found.
         var bumpAgain = () => client.BumpWithdrawalAsync(new BumpWithdrawalRequest
