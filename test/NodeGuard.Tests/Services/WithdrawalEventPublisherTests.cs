@@ -125,7 +125,7 @@ public class WithdrawalEventPublisherTests
     }
 
     [Fact]
-    public void PublishTransition_Bumped_NamesTheLatestReplacement()
+    public void PublishTransition_Bumped_NamesTheLatestNonAbandonedReplacement()
     {
         var originalId = Seed(new WalletWithdrawalRequest { Status = WalletWithdrawalRequestStatus.Bumped, TxId = TxId });
         Seed(new WalletWithdrawalRequest
@@ -134,7 +134,11 @@ public class WithdrawalEventPublisherTests
         });
         var latestReplacementId = Seed(new WalletWithdrawalRequest
         {
-            Status = WalletWithdrawalRequestStatus.PSBTSignaturesPending, BumpingWalletWithdrawalRequestId = originalId
+            Status = WalletWithdrawalRequestStatus.OnChainConfirmed, BumpingWalletWithdrawalRequestId = originalId
+        });
+        Seed(new WalletWithdrawalRequest
+        {
+            Status = WalletWithdrawalRequestStatus.Rejected, BumpingWalletWithdrawalRequestId = originalId
         });
 
         _publisher.PublishTransition(WalletId, originalId, WalletWithdrawalRequestStatus.OnChainConfirmationPending, TxId,

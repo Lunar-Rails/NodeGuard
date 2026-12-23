@@ -1531,39 +1531,45 @@ public class NodeGuardService : Nodeguard.NodeGuardService.NodeGuardServiceBase,
 
     private async Task<GetWithdrawalsRequestStatusResponse> GetWithdrawalsRequestStatusResponse(List<WalletWithdrawalRequest> withdrawalRequests)
     {
-        var withdrawalsResponses = new List<WithdrawalRequest>();
-        foreach (var withdrawalRequest in withdrawalRequests)
-        {
-            ulong confirmations = 0;
-            if (withdrawalRequest.TxId != null)
-            {
-                var nbxplorerStatus = await _nbXplorerService.GetTransactionAsync(uint256.Parse(withdrawalRequest.TxId));
-                confirmations = (ulong)(nbxplorerStatus?.Confirmations ?? 0);
-            }
+        var replacements = await _walletWithdrawalRequestRepository.GetReplacementsAsync(withdrawalRequests.Select(r => r.Id));
 
+        // Fetch confirmations concurrently for the requests in each RBF chain.
+        var confirmations = await Task.WhenAll(withdrawalRequests.Select(GetConfirmationsAsync));
+
+        var withdrawalsResponses = withdrawalRequests.Zip(confirmations, (withdrawalRequest, confirmed) =>
+        {
+            // The stored status, nothing derived: a replaced request reads pending confirmation, with its replacement
+            // as the next hop, until a confirmation makes it Bumped, Cancelled or Settled. Final statuses never flip.
+            var replacedById = new RbfReplacements(replacements[withdrawalRequest.Id]).Newest?.Id;
             var response = new WithdrawalRequest
             {
                 RequestId = withdrawalRequest.Id,
                 Status = WithdrawalEventMapper.ToProtoStatus(withdrawalRequest.Status),
                 RejectOrCancelReason = withdrawalRequest.RejectCancelDescription ?? "",
                 ReferenceId = withdrawalRequest.ReferenceId ?? "",
-                Confirmations = confirmations,
+                Confirmations = confirmed,
                 TxId = withdrawalRequest.TxId ?? "",
                 RequestMetadata = withdrawalRequest.RequestMetadata ?? "",
             };
+            if (withdrawalRequest.BumpingWalletWithdrawalRequestId is { } originalId)
+                response.BumpingRequestId = originalId;
+            if (replacedById is { } id) response.ReplacedByRequestId = id;
 
-            if (withdrawalRequest.BumpingWalletWithdrawalRequestId != null)
-            {
-                response.BumpingRequestId = withdrawalRequest.BumpingWalletWithdrawalRequestId.Value;
-            }
-
-            withdrawalsResponses.Add(response);
-        }
+            return response;
+        });
 
         return new GetWithdrawalsRequestStatusResponse()
         {
             WithdrawalRequests = { withdrawalsResponses }
         };
+    }
+
+    private async Task<ulong> GetConfirmationsAsync(WalletWithdrawalRequest withdrawalRequest)
+    {
+        if (withdrawalRequest.TxId == null) return 0;
+
+        var nbxplorerStatus = await _nbXplorerService.GetTransactionAsync(uint256.Parse(withdrawalRequest.TxId));
+        return (ulong)(nbxplorerStatus?.Confirmations ?? 0);
     }
 
     public override async Task<GetWithdrawalsRequestStatusResponse> GetWithdrawalsRequestStatus(GetWithdrawalsRequestStatusRequest request, ServerCallContext context)

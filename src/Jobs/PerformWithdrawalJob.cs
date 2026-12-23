@@ -38,21 +38,18 @@ public class PerformWithdrawalJob : IJob
     private readonly IBitcoinService _bitcoinService;
     private readonly IWalletWithdrawalRequestRepository _walletWithdrawalRequestRepository;
     private readonly IWithdrawalInterceptorGate _interceptorGate;
-    private readonly IWithdrawalRequestService _withdrawalRequestService;
     private readonly IAuditService _auditService;
 
     public PerformWithdrawalJob(ILogger<PerformWithdrawalJob> logger,
         IBitcoinService bitcoinService,
         IWalletWithdrawalRequestRepository walletWithdrawalRequestRepository,
         IWithdrawalInterceptorGate interceptorGate,
-        IWithdrawalRequestService withdrawalRequestService,
         IAuditService auditService)
     {
         _logger = logger;
         _bitcoinService = bitcoinService;
         _walletWithdrawalRequestRepository = walletWithdrawalRequestRepository;
         _interceptorGate = interceptorGate;
-        _withdrawalRequestService = withdrawalRequestService;
         _auditService = auditService;
     }
 
@@ -94,9 +91,6 @@ public class PerformWithdrawalJob : IJob
                 return;
             }
 
-            // A failed RBF replacement puts the request it was replacing back to pending confirmation
-            await _withdrawalRequestService.RevertOriginalAsync(request);
-
             request.Status = WalletWithdrawalRequestStatus.Failed;
             var (updated, _) = _walletWithdrawalRequestRepository.Update(request);
             if (!updated)
@@ -128,7 +122,7 @@ public class PerformWithdrawalJob : IJob
     }
 
     /// <summary>
-    /// Rejects a request an integrator blocked, and reverts the request it was replacing, for an RBF replacement
+    /// Rejects the blocked request. The original transaction of a blocked replacement can still confirm.
     /// </summary>
     private async Task RejectBlockedAsync(WalletWithdrawalRequest request, WithdrawalInterceptOutcome outcome)
     {
@@ -144,8 +138,6 @@ public class PerformWithdrawalJob : IJob
             throw new InvalidOperationException(
                 $"Withdrawal request {request.Id} was blocked by an integrator but could not be rejected: {error}");
         }
-
-        await _withdrawalRequestService.RevertOriginalAsync(request);
 
         await _auditService.LogSystemAsync(AuditActionType.WithdrawalBlockedByIntegrator, AuditEventType.Success,
             AuditObjectType.WalletWithdrawalRequest, request.Id.ToString(), AuditDetails(request, outcome));
