@@ -80,6 +80,14 @@ public sealed class PanelUiState
     private string Summary(PanelResult result) =>
         $"{FormatMs(result.DbMs)} · {result.Rows.ToString("N0", CultureInfo.InvariantCulture)} rows" + (RenderMs is { } r ? $" · draw {r:0} ms" : string.Empty);
 
+    /// <summary>The CSS class for a database time: slow from 10 s, medium from 3 s.</summary>
+    public static string Heat(double? ms, string medium, string slow, string fast = "") => ms switch
+    {
+        >= 10_000 => slow,
+        >= 3_000 => medium,
+        _ => fast,
+    };
+
     public static string FormatMs(double ms) => ms switch
     {
         < 1000 => $"{ms:0} ms",

@@ -36,9 +36,9 @@
 
     @if (_notice is not null)
     {
-        <div class="rd-notice">
+        <div class="alert alert-warning d-flex justify-content-between py-2">
             <span>@_notice</span>
-            <button class="rd-link" @onclick="() => _notice = null">Dismiss</button>
+            <button class="btn btn-sm btn-link p-0" @onclick="() => _notice = null">Dismiss</button>
         </div>
     }
 

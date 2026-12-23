@@ -1,40 +1,40 @@
 @using System.Globalization
 
-<aside class="rd-perf">
-    <div class="rd-perf-head">
+<aside class="card card-body mb-3">
+    <div class="d-flex justify-content-between">
         <div>
-            <h4>Panel performance in this browser</h4>
-            <p>Database time of each panel's last run. Panels switched off here run no SQL; the choice is saved in this browser only.</p>
+            <h5 class="mb-1">Panel performance in this browser</h5>
+            <p class="small text-muted mb-0">Database time of each panel's last run. Panels switched off here run no SQL; the choice is saved in this browser only.</p>
         </div>
-        <button class="rd-close" title="Close" @onclick="OnClose">×</button>
+        <button class="close" title="Close" @onclick="OnClose">×</button>
     </div>
-    <div class="rd-perf-actions">
+    <div class="form-inline small my-2">
         <span>Switch off panels slower than</span>
-        <input type="number" min="0" step="0.5" @bind="_threshold" />
+        <input class="form-control form-control-sm mx-1" style="width: 5rem" type="number" min="0" step="0.5" @bind="_threshold" />
         <span>s</span>
-        <button @onclick="() => OnDisableSlowerThan.InvokeAsync(_threshold)">Apply</button>
-        <button @onclick="OnEnableAll">Switch all on</button>
-        <button @onclick="OnDisableAll">Switch all off</button>
+        <button class="btn btn-sm btn-outline-secondary mx-2" @onclick="() => OnDisableSlowerThan.InvokeAsync(_threshold)">Apply</button>
+        <button class="btn btn-sm btn-outline-secondary mr-2" @onclick="OnEnableAll">Switch all on</button>
+        <button class="btn btn-sm btn-outline-secondary" @onclick="OnDisableAll">Switch all off</button>
     </div>
-    <div class="rd-perf-table">
-        <table>
+    <div style="max-height: 340px; overflow: auto; isolation: isolate">
+        <table class="table table-sm small mb-0">
             <thead>
             <tr>
-                <th>On</th>
-                <th>Panel</th>
-                <th class="num">Last DB time</th>
-                <th class="num">Rows</th>
-                <th>Status</th>
+                <th class="sticky-top bg-white">On</th>
+                <th class="sticky-top bg-white">Panel</th>
+                <th class="sticky-top bg-white text-right">Last DB time</th>
+                <th class="sticky-top bg-white text-right">Rows</th>
+                <th class="sticky-top bg-white">Status</th>
             </tr>
             </thead>
             <tbody>
             @foreach (var state in States.OrderByDescending(s => s.LastDbMs ?? -1).ThenBy(s => s.Panel.GridPos.Y))
             {
-                <tr class="@(state.Enabled ? null : "off")">
+                <tr class="@(state.Enabled ? null : "text-muted")">
                     <td><input type="checkbox" checked="@state.Enabled" @onchange="e => OnToggle.InvokeAsync((state.Panel.Id, e.Value is true))" /></td>
-                    <td>@state.Panel.Title <span class="rd-id">#@state.Panel.Id</span></td>
-                    <td class="num @Heat(state.LastDbMs)">@(state.LastDbMs is { } ms ? PanelUiState.FormatMs(ms) : "–")</td>
-                    <td class="num">@(state.Result?.Rows.ToString("N0", CultureInfo.InvariantCulture) ?? "–")</td>
+                    <td>@state.Panel.Title <span class="text-muted">#@state.Panel.Id</span></td>
+                    <td class="text-right @PanelUiState.Heat(state.LastDbMs, "text-warning", "text-danger")">@(state.LastDbMs is { } ms ? PanelUiState.FormatMs(ms) : "–")</td>
+                    <td class="text-right">@(state.Result?.Rows.ToString("N0", CultureInfo.InvariantCulture) ?? "–")</td>
                     <td>@StatusText(state)</td>
                 </tr>
             }
@@ -52,14 +52,6 @@
     [Parameter] public EventCallback OnClose { get; set; }
 
     private double _threshold = 10;
-
-    private static string Heat(double? ms) => ms switch
-    {
-        null => string.Empty,
-        >= 10_000 => "slow",
-        >= 3_000 => "medium",
-        _ => "fast",
-    };
 
     private static string StatusText(PanelUiState state) => state.Status switch
     {

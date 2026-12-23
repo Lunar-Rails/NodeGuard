@@ -38,27 +38,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-.rd-notice {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    margin: 0 0 12px;
-    padding: 8px 12px;
-    border-radius: 10px;
-    background: #fdf5d8;
-    color: #6b5200;
-    font-size: 13px;
-}
-
-.rd-link {
-    border: 0;
-    background: transparent;
-    color: #6145F1;
-    font-weight: 600;
-    cursor: pointer;
-}
-
 .rd-grid {
     display: grid;
     grid-template-columns: repeat(24, minmax(0, 1fr));

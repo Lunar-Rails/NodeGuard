@@ -3,8 +3,8 @@
 
 <div class="rd-toolbar">
     <div class="rd-group">
-        <label class="rd-label">Time range</label>
-        <select class="rd-input" value="@SelectedTimeKey" @onchange="OnTimePresetChanged">
+        <label class="small text-muted mb-0">Time range</label>
+        <select class="custom-select custom-select-sm" value="@SelectedTimeKey" @onchange="OnTimePresetChanged">
             @foreach (var preset in RoutingDashboardDefaults.TimePresets)
             {
                 <option value="@($"{preset.From}|{preset.To}")">@preset.Label</option>
@@ -14,10 +14,10 @@
         </select>
         @if (_customOpen || SelectedTimeKey == "custom")
         {
-            <input class="rd-input" type="datetime-local" @bind="_customFrom" />
-            <span class="rd-muted">to</span>
-            <input class="rd-input" type="datetime-local" @bind="_customTo" />
-            <button class="rd-button" @onclick="ApplyCustomRange">Apply</button>
+            <input class="form-control form-control-sm" type="datetime-local" @bind="_customFrom" />
+            <span class="small text-muted">to</span>
+            <input class="form-control form-control-sm" type="datetime-local" @bind="_customTo" />
+            <button class="btn btn-sm btn-outline-secondary" @onclick="ApplyCustomRange">Apply</button>
         }
     </div>
 
@@ -25,31 +25,31 @@
     {
         var selected = Variables.SelectedFor(definition.Name);
         <div class="rd-group">
-            <label class="rd-label">
+            <label class="small text-muted mb-0">
                 @definition.DisplayLabel
                 @if (!string.IsNullOrWhiteSpace(definition.Description))
                 {
-                    <span class="rd-info" tabindex="0" data-tip="@definition.Description">i</span>
+                    <span class="badge badge-pill badge-light border ml-1" tabindex="0" data-tip="@definition.Description">i</span>
                 }
             </label>
             @if (definition.Type == "textbox")
             {
-                <input class="rd-input rd-number" type="number" value="@selected.FirstOrDefault()"
+                <input class="form-control form-control-sm" type="number" value="@selected.FirstOrDefault()"
                        @onchange="e => OnVariableChanged.InvokeAsync((definition.Name, new[] { e.Value?.ToString() ?? string.Empty }))" />
             }
             else if (definition.Multi || definition.IncludeAll)
             {
                 <details class="rd-multi">
-                    <summary class="rd-input">@MultiSummary(definition, selected)</summary>
-                    <div class="rd-multi-menu">
+                    <summary class="custom-select custom-select-sm">@MultiSummary(definition, selected)</summary>
+                    <div class="dropdown-menu show">
                         @if (definition.IncludeAll)
                         {
-                            <label><input type="checkbox" checked="@selected.Contains(TemplateVariableDefinition.AllValue)"
+                            <label class="dropdown-item small mb-0"><input type="checkbox" checked="@selected.Contains(TemplateVariableDefinition.AllValue)"
                                           @onchange="() => OnVariableChanged.InvokeAsync((definition.Name, new[] { TemplateVariableDefinition.AllValue }))" /> All</label>
                         }
                         @foreach (var option in Variables.OptionsFor(definition.Name))
                         {
-                            <label>
+                            <label class="dropdown-item small mb-0">
                                 <input type="checkbox" checked="@(selected.Contains(option.Value))"
                                        @onchange="e => ToggleMulti(definition, option.Value, e.Value is true)" /> @option.Text
                             </label>
@@ -59,7 +59,7 @@
             }
             else
             {
-                <select class="rd-input" value="@selected.FirstOrDefault()"
+                <select class="custom-select custom-select-sm" value="@selected.FirstOrDefault()"
                         @onchange="e => OnVariableChanged.InvokeAsync((definition.Name, new[] { e.Value?.ToString() ?? string.Empty }))">
                     @foreach (var option in Variables.OptionsFor(definition.Name))
                     {
@@ -71,8 +71,8 @@
     }
 
     <div class="rd-group rd-actions">
-        <button class="rd-button rd-primary" title="Run the queries of the panels on screen again" @onclick="OnRefresh">Refresh</button>
-        <select class="rd-input" title="Auto-refresh is off by default and switches itself off after 15 minutes" value="@AutoRefreshKey" @onchange="OnAutoRefreshSelected">
+        <button class="btn btn-sm btn-primary" title="Run the queries of the panels on screen again" @onclick="OnRefresh">Refresh</button>
+        <select class="custom-select custom-select-sm" title="Auto-refresh is off by default and switches itself off after 15 minutes" value="@AutoRefreshKey" @onchange="OnAutoRefreshSelected">
             <option value="off">Auto-refresh off</option>
             @foreach (var option in RoutingDashboardDefaults.AutoRefreshIntervals)
             {
@@ -81,17 +81,17 @@
         </select>
         @if (AutoRefresh is not null && AutoRefreshUntil is { } until)
         {
-            <span class="rd-muted">until @TimeZoneInfo.ConvertTimeFromUtc(until, TimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)</span>
+            <span class="small text-muted">until @TimeZoneInfo.ConvertTimeFromUtc(until, TimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)</span>
         }
-        <div class="rd-segmented" title="Full runs every panel. Lite switches every panel off, so only the panels you switch on run: use it before picking a long time range.">
-            <button class="@(Preset == "lite" ? "active" : null)" @onclick="@(() => OnPresetChanged.InvokeAsync("lite"))">Lite</button>
-            <button class="@(Preset == "full" ? "active" : null)" @onclick="@(() => OnPresetChanged.InvokeAsync("full"))">Full</button>
+        <div class="btn-group btn-group-sm" title="Full runs every panel. Lite switches every panel off, so only the panels you switch on run: use it before picking a long time range.">
+            <button class="btn btn-outline-secondary @(Preset == "lite" ? "active" : null)" @onclick="@(() => OnPresetChanged.InvokeAsync("lite"))">Lite</button>
+            <button class="btn btn-outline-secondary @(Preset == "full" ? "active" : null)" @onclick="@(() => OnPresetChanged.InvokeAsync("full"))">Full</button>
             @if (Preset == "custom")
             {
-                <span class="rd-custom">Custom</span>
+                <span class="btn btn-outline-secondary active disabled">Custom</span>
             }
         </div>
-        <button class="rd-button" @onclick="OnTogglePerformance">Performance</button>
+        <button class="btn btn-sm btn-outline-secondary" @onclick="OnTogglePerformance">Performance</button>
     </div>
 </div>
 
