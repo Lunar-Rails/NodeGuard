@@ -1,0 +1,109 @@
+@using NodeGuard.Services.Dashboards
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+<div class="rd-table-wrap">
+    <table class="rd-table cell-@View.CellHeight">
+        <thead>
+        <tr>
+            @for (var c = 0; c < View.Columns.Count; c++)
+            {
+                var column = c;
+                <th class="align-@View.Columns[column].Align" @onclick="() => SortBy(column)" title="Sort">
+                    @View.Columns[column].Header
+                    @if (_sortColumn == column)
+                    {
+                        <span class="arrow">@(_sortDescending ? "▼" : "▲")</span>
+                    }
+                </th>
+            }
+        </tr>
+        </thead>
+        <tbody>
+        <Virtualize Items="_order" Context="row" ItemSize="@RowHeight" OverscanCount="20" SpacerElement="tr">
+            <tr>
+                @for (var c = 0; c < View.Columns.Count; c++)
+                {
+                    var cell = View.Cell(row, c);
+                    <td class="align-@View.Columns[c].Align" style="@CellStyle(cell)">@cell.Text</td>
+                }
+            </tr>
+        </Virtualize>
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TableView View { get; set; } = default!;
+    [Parameter] public int Version { get; set; }
+
+    private List<int> _order = new();
+    private int? _sortColumn;
+    private bool _sortDescending;
+    private int _builtVersion = -1;
+
+    // Grafana 12.4 table row heights (getDefaultRowHeight).
+    private float RowHeight => View.CellHeight switch
+    {
+        "lg" => 48,
+        "md" => 42,
+        _ => 36,
+    };
+
+    protected override void OnParametersSet()
+    {
+        if (_builtVersion == Version) return;
+        _builtVersion = Version;
+        _sortColumn = View.InitialSortColumn;
+        _sortDescending = View.InitialSortDescending;
+        ApplySort();
+    }
+
+    private void SortBy(int column)
+    {
+        if (_sortColumn != column)
+        {
+            _sortColumn = column;
+            _sortDescending = false;
+        }
+        else if (!_sortDescending)
+        {
+            _sortDescending = true;
+        }
+        else
+        {
+            _sortColumn = null;
+        }
+
+        ApplySort();
+    }
+
+    private void ApplySort()
+    {
+        var rows = Enumerable.Range(0, View.RowCount);
+        if (_sortColumn is { } column)
+        {
+            var comparer = Comparer<IComparable?>.Create(CompareKeys);
+            rows = _sortDescending
+                ? rows.OrderByDescending(r => View.SortKey(r, column), comparer)
+                : rows.OrderBy(r => View.SortKey(r, column), comparer);
+        }
+
+        _order = rows.ToList();
+    }
+
+    private static int CompareKeys(IComparable? a, IComparable? b)
+    {
+        if (a is null && b is null) return 0;
+        if (a is null) return -1;
+        if (b is null) return 1;
+        if (a.GetType() != b.GetType()) return string.CompareOrdinal(a.ToString(), b.ToString());
+        return a is string sa && b is string sb ? string.Compare(sa, sb, StringComparison.OrdinalIgnoreCase) : a.CompareTo(b);
+    }
+
+    private static string? CellStyle(TableCellView cell)
+    {
+        if (cell.Background is not null) return $"background:{cell.Background};color:{cell.TextOnBackground}";
+        if (cell.Color is not null) return $"color:{cell.Color}";
+        return null;
+    }
+}

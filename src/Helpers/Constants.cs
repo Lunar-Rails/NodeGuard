@@ -36,6 +36,18 @@ public class Constants
 
     // Connections
     public static readonly string POSTGRES_CONNECTIONSTRING = "Host=localhost;Port=25432;Database=nodeguard;User ID=postgres;";
+
+    /// <summary>
+    /// Optional connection string (e.g. a read replica) for the in-app routing dashboard. Falls back to
+    /// POSTGRES_CONNECTIONSTRING. The dashboard only ever runs read-only transactions.
+    /// </summary>
+    public static readonly string? ROUTING_DASHBOARD_POSTGRES_CONNECTIONSTRING;
+
+    /// <summary>Most routing dashboard queries running at once across all users (its own connection pool size).</summary>
+    public static readonly int ROUTING_DASHBOARD_MAX_CONCURRENT_QUERIES = 3;
+
+    /// <summary>Postgres statement_timeout for each routing dashboard query, in seconds.</summary>
+    public static readonly int ROUTING_DASHBOARD_QUERY_TIMEOUT_SECONDS = 120;
     public static readonly string NBXPLORER_URI;
     public static readonly string? NBXPLORER_BTCRPCURL;
     public static readonly string? FUNDSMANAGER_ENDPOINT;
@@ -486,6 +498,14 @@ public class Constants
 
         // Connections
         POSTGRES_CONNECTIONSTRING = Environment.GetEnvironmentVariable("POSTGRES_CONNECTIONSTRING") ?? POSTGRES_CONNECTIONSTRING;
+
+        ROUTING_DASHBOARD_POSTGRES_CONNECTIONSTRING = Environment.GetEnvironmentVariable("ROUTING_DASHBOARD_POSTGRES_CONNECTIONSTRING");
+
+        var routingDashboardMaxQueries = Environment.GetEnvironmentVariable("ROUTING_DASHBOARD_MAX_CONCURRENT_QUERIES");
+        if (routingDashboardMaxQueries != null) ROUTING_DASHBOARD_MAX_CONCURRENT_QUERIES = int.Parse(routingDashboardMaxQueries);
+
+        var routingDashboardTimeout = Environment.GetEnvironmentVariable("ROUTING_DASHBOARD_QUERY_TIMEOUT_SECONDS");
+        if (routingDashboardTimeout != null) ROUTING_DASHBOARD_QUERY_TIMEOUT_SECONDS = int.Parse(routingDashboardTimeout);
 
         NBXPLORER_URI = GetEnvironmentalVariableOrThrowIfNotTesting("NBXPLORER_URI");
 

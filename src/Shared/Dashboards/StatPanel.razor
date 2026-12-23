@@ -1,0 +1,18 @@
+@using NodeGuard.Services.Dashboards
+
+<div class="rd-stat @(View.Vertical ? "vertical" : null)">
+    @foreach (var item in View.Items)
+    {
+        <div class="rd-stat-item" style="color:@item.Color">
+            @if (View.ShowTitles)
+            {
+                <div class="rd-stat-title" title="@item.Title">@item.Title</div>
+            }
+            <div class="rd-stat-value" title="@item.Value">@item.Value</div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public StatView View { get; set; } = default!;
+}

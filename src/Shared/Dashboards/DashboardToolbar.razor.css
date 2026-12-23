@@ -1,0 +1,37 @@
+.rd-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    align-items: flex-end;
+}
+
+.rd-group .form-control,
+.rd-group .custom-select {
+    width: auto;
+}
+
+.rd-group:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+}
+
+.rd-group:first-child label {
+    width: 100%;
+}
+
+.rd-group > label {
+    display: block;
+}
+
+.rd-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.rd-multi {
+    position: relative;
+}

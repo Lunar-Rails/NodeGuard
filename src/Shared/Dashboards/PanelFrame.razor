@@ -1,0 +1,131 @@
+@using System.Globalization
+@using NodeGuard.Services.Dashboards
+
+<section class="rd-panel @StatusClass @(Maximized ? "viewed" : null)" style="@Style" data-panel-id="@State.Panel.Id">
+    <header class="rd-panel-header">
+        <span class="rd-panel-title" title="@Title">@Title</span>
+        @if (!string.IsNullOrWhiteSpace(State.Panel.Description))
+        {
+            <span class="rd-info badge badge-pill badge-light border" tabindex="0" data-tip="@State.Panel.Description">i</span>
+        }
+        <span class="rd-badge badge badge-pill flex-shrink-0 @PanelUiState.Heat(State.Enabled ? State.Result?.DbMs : State.LastDbMs, "badge-warning", "badge-danger", "badge-light")" title="@BadgeTitle">@State.Badge</span>
+        @if (State.Enabled)
+        {
+            <button class="rd-icon btn btn-sm btn-link" title="Run this panel's queries again" @onclick="OnRefresh">↻</button>
+            <button class="rd-icon btn btn-sm btn-link @(_inspect ? "on" : null)" title="Show the SQL and timings" @onclick="() => _inspect = !_inspect">&lt;/&gt;</button>
+        }
+        <button class="rd-icon btn btn-sm btn-link @(Maximized ? "on" : null)" title="@(Maximized ? "Back to the dashboard (Esc)" : "View this panel alone")" @onclick="OnMaximize">@(Maximized ? "⤡" : "⤢")</button>
+        <div class="rd-switch custom-control custom-switch" title="@(State.Enabled ? "Switch this panel off in this browser" : "Switch this panel on in this browser")">
+            <input type="checkbox" class="custom-control-input" id="rd-switch-@State.Panel.Id" checked="@State.Enabled" @onchange="e => OnToggle.InvokeAsync(e.Value is true)" />
+            <label class="custom-control-label" for="rd-switch-@State.Panel.Id"></label>
+        </div>
+    </header>
+    <div class="rd-panel-body">
+        @if (!State.Enabled)
+        {
+            <div class="rd-message">
+                <p class="mb-0">Switched off in this browser@(State.LastDbMs is { } last ? $" — last run took {PanelUiState.FormatMs(last)}" : string.Empty).</p>
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => OnToggle.InvokeAsync(true)">Enable</button>
+            </div>
+        }
+        else if (_inspect && State.Result is not null)
+        {
+            <div class="rd-inspect">
+                <div class="text-muted mb-1">
+                    total @PanelUiState.FormatMs(State.Result.TotalMs) · database @PanelUiState.FormatMs(State.Result.DbMs) ·
+                    processing @PanelUiState.FormatMs(State.Result.ProcessingMs) · interval @GrafanaTime.FormatInterval(State.Result.IntervalMs)
+                    @if (State.RenderMs is { } render)
+                    {
+                        <span> · draw @render.ToString("0", CultureInfo.InvariantCulture) ms</span>
+                    }
+                </div>
+                @foreach (var target in State.Result.Targets)
+                {
+                    <div>
+                        <div class="font-weight-bold">@target.RefId · @PanelUiState.FormatMs(target.DbMs) · @target.Rows.ToString("N0", CultureInfo.InvariantCulture) rows@(target.QueueMs > 50 ? $" · queued {PanelUiState.FormatMs(target.QueueMs)}" : string.Empty)</div>
+                        @if (target.Error is not null)
+                        {
+                            <div class="text-danger">@target.Error</div>
+                        }
+                        <pre class="bg-light rounded p-2">@target.ExecutedSql</pre>
+                    </div>
+                }
+            </div>
+        }
+        else if (State.Result is null)
+        {
+            <div class="rd-message">
+                @if (State.Status == PanelStatus.Loading)
+                {
+                    <span class="spinner-border spinner-border-sm text-primary"></span>
+                    <span>Loading…</span>
+                }
+                else
+                {
+                    <span>Loads when scrolled into view</span>
+                }
+            </div>
+        }
+        else
+        {
+            @if (State.Result.Error is not null)
+            {
+                <div class="alert alert-danger small text-truncate py-1 px-2 mb-1" title="@State.Result.Error">@State.Result.Error</div>
+            }
+
+            @switch (State.Result.View)
+            {
+                case StatView stat:
+                    <StatPanel View="stat" />
+                    break;
+                case GaugeView gauge:
+                    <GaugePanel View="gauge" />
+                    break;
+                case BarGaugeView barGauge:
+                    <BarGaugePanel View="barGauge" />
+                    break;
+                case TableView table:
+                    <TablePanel View="table" Version="State.Version" />
+                    break;
+                case ChartView chart:
+                    <ChartPanel View="chart" Module="Module" Version="State.Version" Group="@(chart.Kind == "timeseries" ? ChartGroup : null)" OnRendered="OnRendered" />
+                    break;
+                case NoDataView noData:
+                    <div class="rd-message">@noData.Message</div>
+                    break;
+            }
+
+            @if (State.Status == PanelStatus.Loading)
+            {
+                <div class="rd-overlay"><span class="spinner-border spinner-border-sm text-primary"></span></div>
+            }
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public PanelUiState State { get; set; } = default!;
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string Style { get; set; } = string.Empty;
+    [Parameter] public Microsoft.JSInterop.IJSObjectReference? Module { get; set; }
+    [Parameter] public string? ChartGroup { get; set; }
+    [Parameter] public EventCallback<bool> OnToggle { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public bool Maximized { get; set; }
+    [Parameter] public EventCallback OnMaximize { get; set; }
+    [Parameter] public EventCallback<double> OnRendered { get; set; }
+
+    private bool _inspect;
+
+    private string StatusClass => State.Status switch
+    {
+        PanelStatus.Disabled => "is-off",
+        PanelStatus.Error => "is-error",
+        PanelStatus.Loading => "is-loading",
+        _ => string.Empty,
+    };
+
+    private string BadgeTitle => State.Result is { } r
+        ? $"Total {PanelUiState.FormatMs(r.TotalMs)} (database {PanelUiState.FormatMs(r.DbMs)}, processing {PanelUiState.FormatMs(r.ProcessingMs)}), {r.Rows} rows"
+        : "Not loaded yet";
+}

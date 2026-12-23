@@ -1,0 +1,226 @@
+@using System.Globalization
+@using NodeGuard.Services.Dashboards
+
+<div class="rd-toolbar">
+    <div class="rd-group">
+        <label class="small text-muted mb-0">Time range</label>
+        <select class="custom-select custom-select-sm" value="@SelectedTimeKey" @onchange="OnTimePresetChanged">
+            @foreach (var preset in RoutingDashboardDefaults.TimePresets)
+            {
+                <option value="@($"{preset.From}|{preset.To}")">@preset.Label</option>
+            }
+            <option value="default">@DefaultLabel</option>
+            <option value="custom">Custom…</option>
+        </select>
+        @if (_customOpen || SelectedTimeKey == "custom")
+        {
+            <input class="form-control form-control-sm" type="datetime-local" @bind="_customFrom" />
+            <span class="small text-muted">to</span>
+            <input class="form-control form-control-sm" type="datetime-local" @bind="_customTo" />
+            <button class="btn btn-sm btn-outline-secondary" @onclick="ApplyCustomRange">Apply</button>
+        }
+    </div>
+
+    @foreach (var definition in Dashboard.Variables.Where(v => v.IsSupported && !v.Hidden))
+    {
+        var selected = Variables.SelectedFor(definition.Name);
+        <div class="rd-group">
+            <label class="small text-muted mb-0">
+                @definition.DisplayLabel
+                @if (!string.IsNullOrWhiteSpace(definition.Description))
+                {
+                    <span class="badge badge-pill badge-light border ml-1" tabindex="0" data-tip="@definition.Description">i</span>
+                }
+            </label>
+            @if (definition.Type == "textbox")
+            {
+                <input class="form-control form-control-sm" type="number" value="@selected.FirstOrDefault()"
+                       @onchange="e => OnVariableChanged.InvokeAsync((definition.Name, new[] { e.Value?.ToString() ?? string.Empty }))" />
+            }
+            else if (definition.Multi || definition.IncludeAll)
+            {
+                <details class="rd-multi">
+                    <summary class="custom-select custom-select-sm">@MultiSummary(definition, selected)</summary>
+                    <div class="dropdown-menu show">
+                        @if (definition.IncludeAll)
+                        {
+                            <label class="dropdown-item small mb-0"><input type="checkbox" checked="@selected.Contains(TemplateVariableDefinition.AllValue)"
+                                          @onchange="() => OnVariableChanged.InvokeAsync((definition.Name, new[] { TemplateVariableDefinition.AllValue }))" /> All</label>
+                        }
+                        @foreach (var option in Variables.OptionsFor(definition.Name))
+                        {
+                            <label class="dropdown-item small mb-0">
+                                <input type="checkbox" checked="@(selected.Contains(option.Value))"
+                                       @onchange="e => ToggleMulti(definition, option.Value, e.Value is true)" /> @option.Text
+                            </label>
+                        }
+                    </div>
+                </details>
+            }
+            else
+            {
+                <select class="custom-select custom-select-sm" value="@selected.FirstOrDefault()"
+                        @onchange="e => OnVariableChanged.InvokeAsync((definition.Name, new[] { e.Value?.ToString() ?? string.Empty }))">
+                    @foreach (var option in Variables.OptionsFor(definition.Name))
+                    {
+                        <option value="@option.Value">@option.Text</option>
+                    }
+                </select>
+            }
+        </div>
+    }
+
+    <div class="rd-group rd-actions">
+        <button class="btn btn-sm btn-primary" title="Run the queries of the panels on screen again" @onclick="OnRefresh">Refresh</button>
+        <select class="custom-select custom-select-sm" title="Auto-refresh is off by default and switches itself off after 15 minutes" value="@AutoRefreshKey" @onchange="OnAutoRefreshSelected">
+            <option value="off">Auto-refresh off</option>
+            @foreach (var option in RoutingDashboardDefaults.AutoRefreshIntervals)
+            {
+                <option value="@option.Label">Every @option.Label</option>
+            }
+        </select>
+        @if (AutoRefresh is not null && AutoRefreshUntil is { } until)
+        {
+            <span class="small text-muted">until @TimeZoneInfo.ConvertTimeFromUtc(until, TimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)</span>
+        }
+        <div class="btn-group btn-group-sm" title="Full runs every panel. Lite switches every panel off, so only the panels you switch on run: use it before picking a long time range.">
+            <button class="btn btn-outline-secondary @(Preset == "lite" ? "active" : null)" @onclick="@(() => OnPresetChanged.InvokeAsync("lite"))">Lite</button>
+            <button class="btn btn-outline-secondary @(Preset == "full" ? "active" : null)" @onclick="@(() => OnPresetChanged.InvokeAsync("full"))">Full</button>
+            @if (Preset == "custom")
+            {
+                <span class="btn btn-outline-secondary active disabled">Custom</span>
+            }
+        </div>
+        <button class="btn btn-sm btn-outline-secondary" @onclick="OnTogglePerformance">Performance</button>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public GrafanaDashboard Dashboard { get; set; } = default!;
+    [Parameter, EditorRequired] public TemplateVariableValues Variables { get; set; } = default!;
+    [Parameter] public string RawFrom { get; set; } = "now-24h";
+    [Parameter] public string RawTo { get; set; } = "now";
+    [Parameter] public TimeZoneInfo TimeZone { get; set; } = TimeZoneInfo.Utc;
+    [Parameter] public string Preset { get; set; } = "full";
+    [Parameter] public TimeSpan? AutoRefresh { get; set; }
+    [Parameter] public DateTime? AutoRefreshUntil { get; set; }
+    [Parameter] public EventCallback<(string From, string To)> OnTimeRangeChanged { get; set; }
+    [Parameter] public EventCallback<(string Name, IReadOnlyList<string> Values)> OnVariableChanged { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public EventCallback<TimeSpan?> OnAutoRefreshChanged { get; set; }
+    [Parameter] public EventCallback<string> OnPresetChanged { get; set; }
+    [Parameter] public EventCallback OnTogglePerformance { get; set; }
+
+    private bool _customOpen;
+    private DateTime? _customFrom;
+    private DateTime? _customTo;
+
+    private string SelectedTimeKey
+    {
+        get
+        {
+            if (RawFrom == Dashboard.TimeFrom && RawTo == Dashboard.TimeTo) return "default";
+            var preset = RoutingDashboardDefaults.TimePresets.FirstOrDefault(p => p.From == RawFrom && p.To == RawTo);
+            return preset.Label is null ? "custom" : $"{preset.From}|{preset.To}";
+        }
+    }
+
+    private string DefaultLabel
+    {
+        get
+        {
+            var now = DateTime.UtcNow;
+            var from = GrafanaTime.Parse(Dashboard.TimeFrom, now, false, TimeZone);
+            return GrafanaTime.IsRelative(Dashboard.TimeFrom) || from is null
+                ? $"Grafana default ({Dashboard.TimeFrom} to {Dashboard.TimeTo})"
+                : $"Grafana default (since {TimeZoneInfo.ConvertTimeFromUtc(from.Value, TimeZone):yyyy-MM-dd})";
+        }
+    }
+
+    private string AutoRefreshKey => AutoRefresh is { } interval
+        ? RoutingDashboardDefaults.AutoRefreshIntervals.FirstOrDefault(o => o.Interval == interval).Label ?? "off"
+        : "off";
+
+    protected override void OnParametersSet()
+    {
+        var now = DateTime.UtcNow;
+        if (GrafanaTime.Parse(RawFrom, now, false, TimeZone) is { } from)
+        {
+            _customFrom ??= TimeZoneInfo.ConvertTimeFromUtc(from, TimeZone);
+        }
+
+        if (GrafanaTime.Parse(RawTo, now, true, TimeZone) is { } to)
+        {
+            _customTo ??= TimeZoneInfo.ConvertTimeFromUtc(to, TimeZone);
+        }
+    }
+
+    private async Task OnTimePresetChanged(ChangeEventArgs e)
+    {
+        var key = e.Value?.ToString() ?? "default";
+        _customOpen = key == "custom";
+        if (key == "custom") return;
+        if (key == "default")
+        {
+            await OnTimeRangeChanged.InvokeAsync((Dashboard.TimeFrom, Dashboard.TimeTo));
+            return;
+        }
+
+        var parts = key.Split('|');
+        await OnTimeRangeChanged.InvokeAsync((parts[0], parts[1]));
+    }
+
+    private async Task ApplyCustomRange()
+    {
+        if (_customFrom is not { } from || _customTo is not { } to || to <= from) return;
+        var fromUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(from, DateTimeKind.Unspecified), TimeZone);
+        var toUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(to, DateTimeKind.Unspecified), TimeZone);
+        _customOpen = false;
+        await OnTimeRangeChanged.InvokeAsync((fromUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            toUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)));
+    }
+
+    private async Task ToggleMulti(TemplateVariableDefinition definition, string value, bool isChecked)
+    {
+        var current = Variables.SelectedFor(definition.Name).Where(v => v != TemplateVariableDefinition.AllValue).ToList();
+        if (isChecked)
+        {
+            if (!current.Contains(value)) current.Add(value);
+        }
+        else
+        {
+            current.Remove(value);
+        }
+
+        if (current.Count == 0)
+        {
+            current.Add(definition.IncludeAll ? TemplateVariableDefinition.AllValue : value);
+        }
+
+        if (!definition.Multi && current.Count > 1)
+        {
+            current = new List<string> { value };
+        }
+
+        await OnVariableChanged.InvokeAsync((definition.Name, current));
+    }
+
+    private string MultiSummary(TemplateVariableDefinition definition, IReadOnlyList<string> selected)
+    {
+        if (selected.Contains(TemplateVariableDefinition.AllValue)) return "All";
+        var texts = selected.Select(v => Variables.OptionsFor(definition.Name).FirstOrDefault(o => o.Value == v)?.Text ?? v).ToList();
+        return texts.Count switch
+        {
+            0 => "None",
+            1 => texts[0],
+            _ => $"{texts[0]} + {texts.Count - 1}",
+        };
+    }
+
+    private async Task OnAutoRefreshSelected(ChangeEventArgs e)
+    {
+        var key = e.Value?.ToString() ?? "off";
+        var option = RoutingDashboardDefaults.AutoRefreshIntervals.FirstOrDefault(o => o.Label == key);
+        await OnAutoRefreshChanged.InvokeAsync(option.Label is null ? null : option.Interval);
+    }
+}

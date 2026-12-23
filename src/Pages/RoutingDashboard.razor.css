@@ -1,0 +1,82 @@
+.rd {
+    padding: 8px 4px 32px;
+    color: #24292e;
+}
+
+.rd-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0 0 12px;
+    padding: 12px 14px;
+    background: rgba(255, 255, 255, .94);
+    backdrop-filter: blur(6px);
+    border: 1px solid #e6e3f0;
+    border-radius: 12px;
+}
+
+.rd-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.rd-heading h3 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: #6145F1;
+}
+
+.rd-summary {
+    color: #7a7789;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.rd-grid {
+    display: grid;
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    grid-auto-rows: 30px;
+    gap: 8px;
+}
+
+/* One panel viewed alone (Grafana's "View"): the others are hidden, so they stop querying. */
+.rd-grid.viewing {
+    display: block;
+}
+
+.rd-grid.viewing > .rd-row,
+.rd-grid.viewing > ::deep .rd-panel:not(.viewed) {
+    display: none;
+}
+
+.rd-grid.viewing > ::deep .rd-panel.viewed {
+    height: calc(100vh - 240px);
+    min-height: 420px;
+}
+
+.rd-row {
+    display: flex;
+    align-items: flex-end;
+    padding: 0 4px 2px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #3d3a4f;
+    border-bottom: 1px solid #e6e3f0;
+}
+
+@media (max-width: 900px) {
+    .rd-grid {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .rd-grid > ::deep .rd-panel {
+        height: 320px;
+    }
+}

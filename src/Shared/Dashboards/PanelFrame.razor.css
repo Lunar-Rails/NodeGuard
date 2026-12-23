@@ -1,0 +1,138 @@
+.rd-panel {
+    position: relative;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: #fff;
+    border: 1px solid #e6e3f0;
+    border-radius: 10px;
+    box-shadow: 0 1px 2px rgba(36, 41, 46, .04);
+    overflow: hidden;
+}
+
+.rd-panel.is-off {
+    background: #fbfaff;
+    border-style: dashed;
+}
+
+.rd-panel.is-error {
+    border-color: #f2b8bf;
+}
+
+.rd-panel-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 8px 0 12px;
+    flex: none;
+}
+
+.rd-panel-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    font-weight: 600;
+    color: #24292e;
+}
+
+.rd-panel-header .rd-icon {
+    padding: 0 4px;
+    line-height: 1;
+    text-decoration: none;
+}
+
+.rd-panel-body {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0 8px 8px;
+}
+
+.rd-message {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: #7a7789;
+    font-size: 12px;
+    text-align: center;
+}
+
+.rd-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    padding: 4px 10px;
+    pointer-events: none;
+}
+
+.rd-inspect {
+    flex: 1;
+    overflow: auto;
+    font-size: 11px;
+}
+
+.rd-inspect pre {
+    max-height: 260px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 11px;
+}
+
+/* Like Grafana's panel header: actions appear on hover, and narrow panels keep the title readable. */
+.rd-panel-header .rd-icon {
+    opacity: 0;
+    transition: opacity .12s;
+}
+
+.rd-panel:hover .rd-panel-header .rd-icon,
+.rd-panel-header .rd-icon.on,
+.rd-panel-header .rd-icon:focus-visible {
+    opacity: 1;
+}
+
+@container (max-width: 420px) {
+    .rd-badge {
+        display: none;
+    }
+
+    .rd-panel:hover .rd-badge {
+        display: inline-block;
+        position: absolute;
+        right: 8px;
+        top: 34px;
+        z-index: 2;
+        max-width: calc(100% - 16px);
+    }
+
+    .rd-panel-header .rd-icon,
+    .rd-panel-header .rd-info {
+        display: none;
+    }
+
+    .rd-panel:hover .rd-panel-header .rd-icon,
+    .rd-panel:hover .rd-panel-header .rd-info {
+        display: inline-block;
+    }
+
+    .rd-switch {
+        opacity: 0;
+    }
+
+    .rd-panel:hover .rd-switch,
+    .rd-panel.is-off .rd-switch {
+        opacity: 1;
+    }
+}

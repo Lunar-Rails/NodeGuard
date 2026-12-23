@@ -72,6 +72,11 @@
   </Target>
 
   <ItemGroup>
+    <!-- The in-app routing dashboard renders the same JSON local Grafana provisions (single source of truth). -->
+    <EmbeddedResource Include="..\docker\grafana\provisioning\dashboards\routing.json" LogicalName="NodeGuard.Dashboards.routing.json" Link="Dashboards\routing.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Folder Include="Migrations\" />
     <Folder Include="wwwroot\lib\" />
     <Folder Include="wwwroot\js\" />

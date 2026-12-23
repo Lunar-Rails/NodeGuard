@@ -1,0 +1,54 @@
+@using System.Globalization
+@using NodeGuard.Services.Dashboards
+
+<div class="rd-gauges">
+    @foreach (var item in View.Items)
+    {
+        <div class="rd-gauge">
+            <svg viewBox="0 0 200 150" preserveAspectRatio="xMidYMid meet" role="img" aria-label="@($"{item.Title} {item.Value}")">
+                <path d="@Arc(0, 1, ValueRadius)" class="track" stroke-width="16" />
+                @if (item.Percent > 0)
+                {
+                    <path d="@Arc(0, item.Percent, ValueRadius)" stroke="@item.Color" stroke-width="16" fill="none" />
+                }
+                @if (View.ShowThresholdMarkers)
+                {
+                    @foreach (var band in View.Bands)
+                    {
+                        <path d="@Arc(band.FromPercent, band.ToPercent, MarkerRadius)" stroke="@band.Color" stroke-width="5" fill="none" />
+                    }
+                }
+                <text x="100" y="108" text-anchor="middle" class="value" fill="@item.Color">@item.Value</text>
+            </svg>
+            @if (View.ShowTitles)
+            {
+                <div class="rd-gauge-title">@item.Title</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public GaugeView View { get; set; } = default!;
+
+    private const double ValueRadius = 72;
+    private const double MarkerRadius = 86;
+    private const double StartAngle = -120;
+    private const double Sweep = 240;
+
+    private static string Arc(double fromPercent, double toPercent, double radius)
+    {
+        var a = StartAngle + Sweep * fromPercent;
+        var b = StartAngle + Sweep * Math.Min(toPercent, 0.9999);
+        var (x1, y1) = Point(a, radius);
+        var (x2, y2) = Point(b, radius);
+        var large = b - a > 180 ? 1 : 0;
+        return string.Create(CultureInfo.InvariantCulture, $"M {x1:0.##} {y1:0.##} A {radius} {radius} 0 {large} 1 {x2:0.##} {y2:0.##}");
+    }
+
+    private static (double X, double Y) Point(double degrees, double radius)
+    {
+        var radians = degrees * Math.PI / 180;
+        return (100 + radius * Math.Sin(radians), 100 - radius * Math.Cos(radians));
+    }
+}
