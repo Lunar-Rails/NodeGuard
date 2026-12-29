@@ -202,11 +202,10 @@ public class WithdrawalEventPublisher : IWithdrawalEventPublisher
         int? replacedBy = null;
         if (lookUpReplacement)
         {
-            replacedBy = applicationDbContext.WalletWithdrawalRequests
-                .Where(x => x.BumpingWalletWithdrawalRequestId == requestId)
-                .OrderByDescending(x => x.Id)
-                .Select(x => (int?)x.Id)
-                .FirstOrDefault();
+            var replacements = applicationDbContext.WalletWithdrawalRequests
+                .AsNoTracking()
+                .Where(x => x.BumpingWalletWithdrawalRequestId == requestId);
+            replacedBy = new RbfReplacements(replacements).Newest?.Id;
         }
 
         return WithdrawalEventMapper.ToWithdrawalEvent(request, previousStatus, replacedBy);

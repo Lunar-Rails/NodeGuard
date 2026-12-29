@@ -30,6 +30,7 @@ namespace NodeGuard.Data.Repositories;
 
 public class WalletWithdrawalRequestRepositoryTests
 {
+    private const string Reference = "store-settlement-1";
     private const int WalletId = 3;
     private const string TxId = "4f7c3a1b2d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8";
 
@@ -123,5 +124,130 @@ public class WalletWithdrawalRequestRepositoryTests
         _repository.Update(missing).Item1.Should().BeFalse();
 
         _publisher.DidNotReceiveWithAnyArgs().PublishUpdated(default, default!);
+    }
+
+    private async Task<WalletWithdrawalRequestRepository> SeedAsync(params WalletWithdrawalRequest[] requests)
+    {
+        await using var context = new ApplicationDbContext(_options);
+        await context.WalletWithdrawalRequests.AddRangeAsync(requests);
+        await context.SaveChangesAsync();
+        return _repository;
+    }
+
+    private static WalletWithdrawalRequest Request(int id, WalletWithdrawalRequestStatus status, int? replaces = null,
+        string reference = Reference) => new()
+    {
+        Id = id,
+        Description = "reference id test",
+        ReferenceId = reference,
+        Status = status,
+        BumpingWalletWithdrawalRequestId = replaces,
+    };
+
+    // ---- GetByReferenceIds ---------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetByReferenceIds_ReturnsEveryRequestOfTheChainOldestFirst()
+    {
+        var repository = await SeedAsync(
+            Request(3, WalletWithdrawalRequestStatus.Failed, replaces: 2),
+            Request(1, WalletWithdrawalRequestStatus.OnChainConfirmed),
+            Request(2, WalletWithdrawalRequestStatus.Failed, replaces: 1),
+            Request(4, WalletWithdrawalRequestStatus.OnChainConfirmationPending, reference: "other"));
+
+        var result = await repository.GetByReferenceIds(new List<string> { Reference });
+
+        result.Select(r => r.Id).Should().Equal(new[] { 1, 2, 3 },
+            "the original and each of its replacements carry the reference id; the caller sees what happened to each");
+    }
+
+    [Fact]
+    public async Task GetByReferenceIds_SeveralReferences_ReturnsAllOfEach()
+    {
+        var repository = await SeedAsync(
+            Request(1, WalletWithdrawalRequestStatus.OnChainConfirmed, reference: "a"),
+            Request(2, WalletWithdrawalRequestStatus.Failed, replaces: 1, reference: "a"),
+            Request(3, WalletWithdrawalRequestStatus.OnChainConfirmationPending, reference: "b"),
+            Request(4, WalletWithdrawalRequestStatus.Pending, reference: "c"));
+
+        var result = await repository.GetByReferenceIds(new List<string> { "a", "b" });
+
+        result.Select(r => r.Id).Should().Equal(new[] { 1, 2, 3 });
+    }
+
+    [Fact]
+    public async Task GetByReferenceIds_UnknownReference_ReturnsNothing()
+    {
+        var repository = await SeedAsync(Request(1, WalletWithdrawalRequestStatus.OnChainConfirmed));
+
+        var result = await repository.GetByReferenceIds(new List<string> { "missing" });
+
+        result.Should().BeEmpty();
+    }
+
+    // ---- replacement lookups --------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetReplacementsAsync_GroupsTheReplacementsByTheRequestTheyReplace()
+    {
+        var repository = await SeedAsync(
+            Request(1, WalletWithdrawalRequestStatus.OnChainConfirmationPending),
+            Request(2, WalletWithdrawalRequestStatus.Failed, replaces: 1),
+            Request(3, WalletWithdrawalRequestStatus.OnChainConfirmationPending, replaces: 1),
+            Request(4, WalletWithdrawalRequestStatus.OnChainConfirmationPending),
+            Request(5, WalletWithdrawalRequestStatus.OnChainConfirmationPending, replaces: 4),
+            Request(6, WalletWithdrawalRequestStatus.OnChainConfirmationPending));
+
+        var replacements = await repository.GetReplacementsAsync(new[] { 1, 4, 6, 7 });
+
+        replacements[1].Select(r => r.Id).Should().BeEquivalentTo(new[] { 2, 3 }, "abandoned replacements are returned too");
+        replacements[4].Select(r => r.Id).Should().Equal(new[] { 5 });
+        replacements[6].Should().BeEmpty("a request with no replacements is simply absent");
+        replacements.Select(group => group.Key).Should().BeEquivalentTo(new[] { 1, 4 });
+    }
+
+    [Fact]
+    public async Task GetRbfChainAsync_ReturnsTheWholeChainFromAnyMember()
+    {
+        var repository = await SeedAsync(
+            Request(1, WalletWithdrawalRequestStatus.OnChainConfirmationPending),
+            Request(2, WalletWithdrawalRequestStatus.OnChainConfirmationPending, replaces: 1),
+            Request(3, WalletWithdrawalRequestStatus.OnChainConfirmationPending, replaces: 2),
+            Request(4, WalletWithdrawalRequestStatus.Failed, replaces: 1),
+            Request(5, WalletWithdrawalRequestStatus.OnChainConfirmationPending));
+
+        var chain = await repository.GetRbfChainAsync(2);
+
+        chain.Select(r => r.Id).Should().Equal(new[] { 1, 2, 3, 4 },
+            "walking up finds what 2 replaced, walking down finds every replacement, including the abandoned sibling");
+    }
+
+    [Fact]
+    public async Task GetRbfChainAsync_UnlinkedRequest_ReturnsItself()
+    {
+        var repository = await SeedAsync(
+            Request(1, WalletWithdrawalRequestStatus.OnChainConfirmationPending),
+            Request(2, WalletWithdrawalRequestStatus.OnChainConfirmationPending));
+
+        var chain = await repository.GetRbfChainAsync(1);
+
+        chain.Select(r => r.Id).Should().Equal(new[] { 1 });
+    }
+
+    [Fact]
+    public async Task GetLiveRbfLinkedRequestIdsAsync_ReturnsTheLiveRowsWithALinkOrReplacements()
+    {
+        var repository = await SeedAsync(
+            Request(1, WalletWithdrawalRequestStatus.OnChainConfirmationPending),
+            Request(2, WalletWithdrawalRequestStatus.FinalizingPSBT, replaces: 1),
+            Request(3, WalletWithdrawalRequestStatus.Pending),
+            Request(4, WalletWithdrawalRequestStatus.Failed, replaces: 1),
+            Request(5, WalletWithdrawalRequestStatus.OnChainConfirmed),
+            Request(6, WalletWithdrawalRequestStatus.PSBTSignaturesPending, replaces: 5));
+
+        var ids = await repository.GetLiveRbfLinkedRequestIdsAsync();
+
+        ids.Should().BeEquivalentTo(new[] { 1, 2, 6 },
+            "1 is replaced, 2 and 6 replace; 3 is unlinked, 4 and 5 are not live");
     }
 }

@@ -109,16 +109,15 @@ public class WalletEventsE2ETests : E2ETestBase
         replacementCreated.Withdrawal.BumpingRequestId.Should().Be(withdrawal.RequestId);
         replacementCreated.Withdrawal.IsRbfCancellation.Should().BeFalse();
 
+        var replacementBroadcast = await events.NextAsync(bump.RequestId, WALLET_EVENT_TYPE.WalletEventWithdrawalBroadcast);
+        replacementBroadcast.Withdrawal.TxId.Should().Be(bump.Txid);
+        events.Seen(withdrawal.RequestId).Should().NotContain(WALLET_EVENT_TYPE.WalletEventWithdrawalBumped);
+
+        await MineAsync(rpc, 6);
+        await events.NextAsync(bump.RequestId, WALLET_EVENT_TYPE.WalletEventWithdrawalConfirmed, TimeSpan.FromMinutes(3));
         var bumped = await events.NextAsync(withdrawal.RequestId, WALLET_EVENT_TYPE.WalletEventWithdrawalBumped);
         bumped.Withdrawal.ReplacedByRequestId.Should().Be(bump.RequestId);
         bumped.Withdrawal.Status.Should().Be(WITHDRAWAL_REQUEST_STATUS.WithdrawalBumped);
-
-        var replacementBroadcast = await events.NextAsync(bump.RequestId, WALLET_EVENT_TYPE.WalletEventWithdrawalBroadcast);
-        replacementBroadcast.Withdrawal.TxId.Should().Be(bump.Txid);
-
-        // Confirm so the hot wallet's UTXOs are free for the next test
-        await MineAsync(rpc, 6);
-        await events.NextAsync(bump.RequestId, WALLET_EVENT_TYPE.WalletEventWithdrawalConfirmed, TimeSpan.FromMinutes(3));
     }
 
     [E2EFact]
@@ -266,7 +265,7 @@ public class WalletEventsE2ETests : E2ETestBase
     }
 
     [E2EFact]
-    public async Task Interceptor_BlocksAFeeBump_AndTheOriginalWaitsForConfirmationAgain()
+    public async Task Interceptor_BlocksAFeeBump_AndTheOriginalStaysPending()
     {
         var client = CreateClient(out var headers);
         var rpc = CreateBitcoindRpc();
@@ -291,13 +290,18 @@ public class WalletEventsE2ETests : E2ETestBase
         await integrator.DecideAsync(askedBump, allow: false, reason: "no fee bumps today");
 
         await integrator.NextAsync(bump.RequestId, WALLET_EVENT_TYPE.WalletEventWithdrawalRejected);
-        var reverted = await integrator.NextAsync(withdrawal.RequestId, WALLET_EVENT_TYPE.WalletEventWithdrawalReplacementReverted);
-        reverted.Withdrawal.Status.Should().Be(WITHDRAWAL_REQUEST_STATUS.WithdrawalPendingConfirmation);
+        var status = await client.GetWithdrawalsRequestStatusAsync(
+            new GetWithdrawalsRequestStatusRequest { RequestIds = { withdrawal.RequestId } }, headers);
+        var original = status.WithdrawalRequests.Should().ContainSingle().Which;
+        original.Status.Should().Be(WITHDRAWAL_REQUEST_STATUS.WithdrawalPendingConfirmation);
+        original.HasReplacedByRequestId.Should().BeFalse();
         (await rpc.GetMempoolEntryAsync(uint256.Parse(withdrawal.Txid), throwIfNotFound: false))
             .Should().NotBeNull("the original stays in the mempool when its replacement is blocked");
 
         await MineAsync(rpc, 6);
         await integrator.NextAsync(withdrawal.RequestId, WALLET_EVENT_TYPE.WalletEventWithdrawalConfirmed, TimeSpan.FromMinutes(3));
+        integrator.Seen(withdrawal.RequestId).Should().NotContain(WALLET_EVENT_TYPE.WalletEventWithdrawalBumped)
+            .And.NotContain(WALLET_EVENT_TYPE.WalletEventWithdrawalReplacementReverted);
     }
 
     private async Task AssertNeverBroadcastAsync(NodeGuardService.NodeGuardServiceClient client, Metadata headers,

@@ -35,7 +35,6 @@ public class PerformWithdrawalJobTests
     private readonly IBitcoinService _bitcoinService = Substitute.For<IBitcoinService>();
     private readonly IWalletWithdrawalRequestRepository _repository = Substitute.For<IWalletWithdrawalRequestRepository>();
     private readonly IWithdrawalInterceptorGate _gate = Substitute.For<IWithdrawalInterceptorGate>();
-    private readonly IWithdrawalRequestService _withdrawalRequestService = Substitute.For<IWithdrawalRequestService>();
     private readonly IAuditService _auditService = Substitute.For<IAuditService>();
     private readonly IJobExecutionContext _context = Substitute.For<IJobExecutionContext>();
     private readonly PerformWithdrawalJob _job;
@@ -55,8 +54,7 @@ public class PerformWithdrawalJobTests
         _repository.GetById(RequestId).Returns(_request);
         _repository.Update(Arg.Any<WalletWithdrawalRequest>()).Returns((true, null));
 
-        _job = new PerformWithdrawalJob(NullLogger<PerformWithdrawalJob>.Instance, _bitcoinService, _repository, _gate,
-            _withdrawalRequestService, _auditService);
+        _job = new PerformWithdrawalJob(NullLogger<PerformWithdrawalJob>.Instance, _bitcoinService, _repository, _gate, _auditService);
     }
 
     private void GateAnswers(WithdrawalInterceptOutcome outcome) =>
@@ -70,6 +68,7 @@ public class PerformWithdrawalJobTests
         await _job.Execute(_context);
 
         await _bitcoinService.Received(1).PerformWithdrawal(_request);
+        _repository.DidNotReceive().Update(Arg.Any<WalletWithdrawalRequest>());
         await _auditService.DidNotReceiveWithAnyArgs().LogSystemAsync(default, default, default);
     }
 
@@ -86,7 +85,7 @@ public class PerformWithdrawalJobTests
     }
 
     [Fact]
-    public async Task Execute_IntegratorBlocks_RejectsWithoutSigningAndRevertsTheOriginal()
+    public async Task Execute_IntegratorBlocks_RejectsOnlyTheReplacementWithoutSigning()
     {
         GateAnswers(new WithdrawalInterceptOutcome(WithdrawalInterceptOutcomeKind.Blocked, "d1", ["compliance"],
             "sanctioned address", "compliance"));
@@ -97,7 +96,7 @@ public class PerformWithdrawalJobTests
         _request.Status.Should().Be(WalletWithdrawalRequestStatus.Rejected);
         _request.RejectCancelDescription.Should().Be("Blocked by integrator 'compliance': sanctioned address");
         _repository.Received(1).Update(_request);
-        await _withdrawalRequestService.Received(1).RevertOriginalAsync(_request);
+        _repository.Received(1).Update(Arg.Any<WalletWithdrawalRequest>());
         await _auditService.Received(1).LogSystemAsync(AuditActionType.WithdrawalBlockedByIntegrator,
             AuditEventType.Success, AuditObjectType.WalletWithdrawalRequest, RequestId.ToString(), Arg.Any<object>());
     }
@@ -125,15 +124,49 @@ public class PerformWithdrawalJobTests
         await _gate.DidNotReceiveWithAnyArgs().RequestDecisionAsync(default!, default);
     }
 
-    [Fact]
-    public async Task Execute_SigningFails_RevertsTheOriginalAndFailsTheRequest()
+    [Theory]
+    [InlineData(false, WalletWithdrawalRequestStatus.OnChainConfirmationPending)]
+    [InlineData(true, WalletWithdrawalRequestStatus.OnChainConfirmationPending)]
+    [InlineData(false, WalletWithdrawalRequestStatus.OnChainConfirmed)]
+    public async Task Execute_FailedReplacement_FailsOnlyTheReplacement(bool cancellation, WalletWithdrawalRequestStatus originalStatus)
     {
+        var original = new WalletWithdrawalRequest { Id = 11, Status = originalStatus };
+        _repository.GetById(original.Id).Returns(original);
+        _request.Status = WalletWithdrawalRequestStatus.FinalizingPSBT;
+        _request.IsRbfCancellation = cancellation;
         GateAnswers(WithdrawalInterceptOutcome.Skipped);
         _bitcoinService.PerformWithdrawal(_request).ThrowsAsync(new InvalidOperationException("signer down"));
 
         await _job.Execute(_context);
 
-        await _withdrawalRequestService.Received(1).RevertOriginalAsync(_request);
         _request.Status.Should().Be(WalletWithdrawalRequestStatus.Failed);
+        original.Status.Should().Be(originalStatus);
+        _repository.Received(1).Update(_request);
+        _repository.Received(1).Update(Arg.Any<WalletWithdrawalRequest>());
+    }
+
+    [Fact]
+    public async Task Execute_FailedWithdrawalThatReplacesNothing_IsMarkedFailed()
+    {
+        _request.BumpingWalletWithdrawalRequestId = null;
+        GateAnswers(WithdrawalInterceptOutcome.Skipped);
+        _bitcoinService.PerformWithdrawal(_request).ThrowsAsync(new InvalidOperationException("broadcast failed"));
+
+        await _job.Execute(_context);
+
+        _request.Status.Should().Be(WalletWithdrawalRequestStatus.Failed);
+        _repository.Received(1).Update(_request);
+    }
+
+    [Fact]
+    public async Task Execute_RequestGoneByTheTimeItFails_DoesNotWrite()
+    {
+        _repository.GetById(RequestId).Returns(_request, (WalletWithdrawalRequest?)null);
+        GateAnswers(WithdrawalInterceptOutcome.Skipped);
+        _bitcoinService.PerformWithdrawal(_request).ThrowsAsync(new InvalidOperationException("broadcast failed"));
+
+        await _job.Execute(_context);
+
+        _repository.DidNotReceive().Update(Arg.Any<WalletWithdrawalRequest>());
     }
 }
