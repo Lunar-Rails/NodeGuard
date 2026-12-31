@@ -544,7 +544,7 @@
     </ModalContent>
 </Modal>
 
-<Modal @ref="_detailsModal">
+<Modal @ref="_detailsModal" Closed="@CleanDetailsModal">
     <ModalContent Centered Size="ModalSize.ExtraLarge">
         <ModalHeader>
             <ModalTitle>Details of the wallet</ModalTitle>
@@ -597,6 +597,13 @@
 
                     </TabPanel>
                     <TabPanel Name="UTXOS">
+                        @{
+                            var utxos = _utxosFrozenOnly ? _detailsUTXOs.Where(x => x.Item4).ToList() : _detailsUTXOs;
+                            var utxosPages = Math.Max(1, (utxos.Count + UtxosPageSize - 1) / UtxosPageSize);
+                            var utxosPage = Math.Min(_utxosPage, utxosPages);
+                        }
+                        <Check TValue="bool" Checked="@_utxosFrozenOnly"
+                               CheckedChanged="@((b) => { _utxosFrozenOnly = b; _utxosPage = 1; })">Frozen only</Check>
                         <Table>
                             <TableHeader>
                                 <TableRow>
@@ -608,12 +615,12 @@
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                @if (_detailsUTXOs.Any())
+                                @if (utxos.Any())
                                 {
-                                    foreach (var (_, utxo, tags, isFrozen) in _detailsUTXOs)
+                                    foreach (var (_, utxo, tags, isFrozen) in utxos.Skip((utxosPage - 1) * UtxosPageSize).Take(UtxosPageSize))
                                     {
                                         var isDust = ((Money)utxo.Value).Satoshi <= Constants.MINIMUM_UTXO_VALUE_SATS;
-                                        <TableRow>
+                                        <TableRow @key="utxo.Outpoint">
                                             <TableRowHeader class="utxo-tags">
                                                 <a href="@($"{Environment.GetEnvironmentVariable("MEMPOOL_ENDPOINT")}/tx/{utxo.Outpoint.Hash}#vout={utxo.Outpoint.N}")"
                                                    target="_blank">@utxo.Outpoint </a>
@@ -646,6 +653,11 @@
                                 }
                             </TableBody>
                         </Table>
+                        <Button Color="Color.Secondary" Disabled="@(utxosPage <= 1)"
+                                Clicked="@(() => _utxosPage = utxosPage - 1)">Previous</Button>
+                        <span>Page @utxosPage of @utxosPages (@utxos.Count UTXOs)</span>
+                        <Button Color="Color.Secondary" Disabled="@(utxosPage >= utxosPages)"
+                                Clicked="@(() => _utxosPage = utxosPage + 1)">Next</Button>
                     </TabPanel>
                     <TabPanel Name="Transactions">
                         <Row>
@@ -874,6 +886,14 @@
     private GetBalanceResponse? _walletBalance;
     private List<(OutPoint, UTXO, List<UTXOTag>, bool)> _detailsUTXOs = new();
     private GetTransactionsResponse? _detailsTransactions;
+    private DerivationStrategyBase? _detailsDerivationStrategy;
+    /// The wallet whose transactions are being fetched, so that one request runs at a time per opened modal
+    private DerivationStrategyBase? _detailsTransactionsLoadingFor;
+
+    /// UTXOs drawn at a time in the details modal: every drawn row is held in server memory
+    private const int UtxosPageSize = 25;
+    private int _utxosPage = 1;
+    private bool _utxosFrozenOnly;
     private List<BitcoinAddress> _firstDetailsAddresses = new();
 
     public abstract class WalletsColumnName
@@ -1258,6 +1278,8 @@ KeyRepository.GetCurrentInternalWalletKey(_selectedWallet.InternalWalletSubDeriv
     private async Task LoadAndOpenDetailsModal(Wallet? wallet)
     {
         _selectedTab = "Balance";
+        _utxosPage = 1;
+        _utxosFrozenOnly = false;
         if (wallet == null) return;
 
         _walletBalance = await LightningService.GetWalletBalance(wallet);
@@ -1273,11 +1295,12 @@ KeyRepository.GetCurrentInternalWalletKey(_selectedWallet.InternalWalletSubDeriv
         nbxplorerUtxos.RemoveDuplicateUTXOs();
 
         var tagsMap = new Dictionary<OutPoint, List<UTXOTag>>();
+        var tagsByOutpoint = (await UTXOTagRepository.GetByOutpoints(
+            nbxplorerUtxos.Confirmed.UTXOs.Select(u => u.Outpoint.ToString()).ToList())).ToLookup(t => t.Outpoint);
 
         foreach (var utxo in nbxplorerUtxos.Confirmed.UTXOs)
         {
-            var tags = await UTXOTagRepository.GetByOutpoint(utxo.Outpoint.ToString());
-            tagsMap[utxo.Outpoint] = tags;
+            tagsMap[utxo.Outpoint] = tagsByOutpoint[utxo.Outpoint.ToString()].ToList();
         }
 
         _detailsUTXOs = nbxplorerUtxos.Confirmed.UTXOs
@@ -1296,7 +1319,9 @@ KeyRepository.GetCurrentInternalWalletKey(_selectedWallet.InternalWalletSubDeriv
                     .Any(t => t.Key == Constants.IsManuallyFrozenTag && t.Value == "false")
             )).ToList();
 
-        _detailsTransactions = await NBXplorerService.GetTransactionsAsync(derivationStrategyBase);
+        // The transactions are loaded when their tab is opened, see OnSelectedTabChanged
+        _detailsTransactions = null;
+        _detailsDerivationStrategy = derivationStrategyBase;
 
         //Lets generate the 10 first addresses
         _firstDetailsAddresses = new List<BitcoinAddress>();
@@ -1323,7 +1348,7 @@ KeyPath($"0/{i}")).ScriptPubKey.GetDestinationAddress(CurrentNetworkHelper.GetCu
             }
         }
 
-        if (_walletBalance == null || _detailsUTXOs == null || _detailsTransactions == null)
+        if (_walletBalance == null || _detailsUTXOs == null)
         {
             ToastService.ShowError("Error while getting the wallet on-chain balance");
         }
@@ -1336,6 +1361,16 @@ KeyPath($"0/{i}")).ScriptPubKey.GetDestinationAddress(CurrentNetworkHelper.GetCu
     private async Task CloseAndCleanDetailsModal()
     {
         await _detailsModal?.Close(CloseReason.UserClosing);
+    }
+
+    /// Runs however the details modal is closed, so that its data does not stay in memory while the page is open
+    private void CleanDetailsModal()
+    {
+        _walletBalance = null;
+        _detailsUTXOs = new();
+        _detailsTransactions = null;
+        _detailsDerivationStrategy = null;
+        _firstDetailsAddresses = new();
     }
 
     private async Task LoadAndOpenModalTextModalUnusedAddress(Wallet wallet)
@@ -1733,10 +1768,34 @@ KeyPath($"0/{i}")).ScriptPubKey.GetDestinationAddress(CurrentNetworkHelper.GetCu
         StateHasChanged();
     }
 
-    private Task OnSelectedTabChanged(string name)
+    private async Task OnSelectedTabChanged(string name)
     {
         _selectedTab = name;
 
-        return Task.CompletedTask;
+        var derivationStrategy = _detailsDerivationStrategy;
+        if (name == "Transactions" && _detailsTransactions == null && derivationStrategy != null
+            && !ReferenceEquals(_detailsTransactionsLoadingFor, derivationStrategy))
+        {
+            _detailsTransactionsLoadingFor = derivationStrategy;
+            GetTransactionsResponse? transactions = null;
+            try
+            {
+                transactions = await NBXplorerService.GetTransactionsAsync(derivationStrategy);
+            }
+            catch (Exception)
+            {
+            }
+
+            if (ReferenceEquals(_detailsTransactionsLoadingFor, derivationStrategy)) _detailsTransactionsLoadingFor = null;
+
+            // The modal was closed, or opened for another wallet, while the request was running
+            if (!ReferenceEquals(_detailsDerivationStrategy, derivationStrategy)) return;
+
+            _detailsTransactions = transactions;
+            if (_detailsTransactions == null)
+            {
+                ToastService.ShowError("Error while getting the wallet transactions");
+            }
+        }
     }
 }
