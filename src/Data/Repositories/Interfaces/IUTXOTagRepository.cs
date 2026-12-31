@@ -5,6 +5,9 @@ namespace NodeGuard.Data.Repositories.Interfaces;
 public interface IUTXOTagRepository
 {
     Task<List<UTXOTag>> GetByOutpoint(string outpoint);
+
+    /// <summary>The tags of all the given outpoints, in one query.</summary>
+    Task<List<UTXOTag>> GetByOutpoints(List<string> outpoints);
     
     Task<UTXOTag?> GetByKeyAndOutpoint(string key, string outpoint);
     

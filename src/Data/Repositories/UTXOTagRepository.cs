@@ -26,6 +26,13 @@ public class UTXOTagRepository : IUTXOTagRepository
         return await applicationDbContext.UTXOTags.Where(x => x.Outpoint == outpoint).ToListAsync();
     }
 
+    public async Task<List<UTXOTag>> GetByOutpoints(List<string> outpoints)
+    {
+        await using var applicationDbContext = await _dbContextFactory.CreateDbContextAsync();
+
+        return await applicationDbContext.UTXOTags.Where(x => outpoints.Contains(x.Outpoint)).ToListAsync();
+    }
+
     public async Task<UTXOTag?> GetByKeyAndOutpoint(string key, string outpoint)
     {
         await using var applicationDbContext = await _dbContextFactory.CreateDbContextAsync();
