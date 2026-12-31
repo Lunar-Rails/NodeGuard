@@ -887,6 +887,8 @@
     private List<(OutPoint, UTXO, List<UTXOTag>, bool)> _detailsUTXOs = new();
     private GetTransactionsResponse? _detailsTransactions;
     private DerivationStrategyBase? _detailsDerivationStrategy;
+    /// The wallet whose transactions are being fetched, so that one request runs at a time per opened modal
+    private DerivationStrategyBase? _detailsTransactionsLoadingFor;
 
     /// UTXOs drawn at a time in the details modal: every drawn row is held in server memory
     private const int UtxosPageSize = 25;
@@ -1770,17 +1772,26 @@ KeyPath($"0/{i}")).ScriptPubKey.GetDestinationAddress(CurrentNetworkHelper.GetCu
     {
         _selectedTab = name;
 
-        if (name == "Transactions" && _detailsTransactions == null && _detailsDerivationStrategy != null)
+        var derivationStrategy = _detailsDerivationStrategy;
+        if (name == "Transactions" && _detailsTransactions == null && derivationStrategy != null
+            && !ReferenceEquals(_detailsTransactionsLoadingFor, derivationStrategy))
         {
+            _detailsTransactionsLoadingFor = derivationStrategy;
+            GetTransactionsResponse? transactions = null;
             try
             {
-                _detailsTransactions = await NBXplorerService.GetTransactionsAsync(_detailsDerivationStrategy);
+                transactions = await NBXplorerService.GetTransactionsAsync(derivationStrategy);
             }
             catch (Exception)
             {
-                _detailsTransactions = null;
             }
 
+            if (ReferenceEquals(_detailsTransactionsLoadingFor, derivationStrategy)) _detailsTransactionsLoadingFor = null;
+
+            // The modal was closed, or opened for another wallet, while the request was running
+            if (!ReferenceEquals(_detailsDerivationStrategy, derivationStrategy)) return;
+
+            _detailsTransactions = transactions;
             if (_detailsTransactions == null)
             {
                 ToastService.ShowError("Error while getting the wallet transactions");
