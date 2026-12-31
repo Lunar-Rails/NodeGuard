@@ -1772,7 +1772,19 @@ KeyPath($"0/{i}")).ScriptPubKey.GetDestinationAddress(CurrentNetworkHelper.GetCu
 
         if (name == "Transactions" && _detailsTransactions == null && _detailsDerivationStrategy != null)
         {
-            _detailsTransactions = await NBXplorerService.GetTransactionsAsync(_detailsDerivationStrategy);
+            try
+            {
+                _detailsTransactions = await NBXplorerService.GetTransactionsAsync(_detailsDerivationStrategy);
+            }
+            catch (Exception)
+            {
+                _detailsTransactions = null;
+            }
+
+            if (_detailsTransactions == null)
+            {
+                ToastService.ShowError("Error while getting the wallet transactions");
+            }
         }
     }
 }
