@@ -39,9 +39,6 @@ public interface INBXplorerService
 
     public Task<GetTransactionsResponse> GetTransactionsAsync(DerivationStrategyBase derivationStrategy);
 
-    /// <summary>The wallet's transactions that NBXplorer first saw at or after <paramref name="from"/>.</summary>
-    public Task<GetTransactionsResponse> GetTransactionsAsync(DerivationStrategyBase derivationStrategy, DateTimeOffset from);
-
     public Task ScanUTXOSetAsync(DerivationStrategyBase derivationStrategy,
         int? batchSize = null,
         int? gapLimit = null,
@@ -297,13 +294,6 @@ public class NBXplorerService : INBXplorerService
         var client = await LightningHelper.CreateNBExplorerClient();
 
         return await client.GetTransactionsAsync(derivationStrategy);
-    }
-
-    public async Task<GetTransactionsResponse> GetTransactionsAsync(DerivationStrategyBase derivationStrategy, DateTimeOffset from)
-    {
-        var client = await LightningHelper.CreateNBExplorerClient();
-
-        return await client.GetTransactionsAsync(derivationStrategy, from);
     }
 
     public async Task ScanUTXOSetAsync(DerivationStrategyBase derivationStrategy, int? batchSize = null, int? gapLimit = null,

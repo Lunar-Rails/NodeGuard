@@ -662,9 +662,6 @@
                     <TabPanel Name="Transactions">
                         <Row>
                             <Column ColumnSize="ColumnSize.Is12">
-                                <p>Transactions of the last @DetailsTransactionsDays days.</p>
-                            </Column>
-                            <Column ColumnSize="ColumnSize.Is12">
 
                                 <Column ColumnSize="ColumnSize.Is12">
                                     <h3>Unconfirmed transactions</h3>
@@ -895,9 +892,6 @@
     private const int UtxosPageSize = 25;
     private int _utxosPage = 1;
     private bool _utxosFrozenOnly;
-
-    /// How far back the Transactions tab of the details modal goes: a wallet's whole history can be gigabytes.
-    private const int DetailsTransactionsDays = 30;
     private List<BitcoinAddress> _firstDetailsAddresses = new();
 
     public abstract class WalletsColumnName
@@ -1778,8 +1772,7 @@ KeyPath($"0/{i}")).ScriptPubKey.GetDestinationAddress(CurrentNetworkHelper.GetCu
 
         if (name == "Transactions" && _detailsTransactions == null && _detailsDerivationStrategy != null)
         {
-            _detailsTransactions = await NBXplorerService.GetTransactionsAsync(_detailsDerivationStrategy,
-                DateTimeOffset.UtcNow.AddDays(-DetailsTransactionsDays));
+            _detailsTransactions = await NBXplorerService.GetTransactionsAsync(_detailsDerivationStrategy);
         }
     }
 }
